@@ -36,7 +36,7 @@ function pairIndices(pages: Page[], i: number): number[] {
  * fixed by moving the single page just after it to just before it, or failing that the single page just
  * before it to just after it. Repeats until stable. Mutates and returns `pages`.
  */
-function normalizePanoramas(pages: Page[]): Page[] {
+export function normalizePanoramas(pages: Page[]): Page[] {
   const single = (p: Page | undefined): p is Page => !!p && p.layout !== 'panorama';
   for (let guard = 0; guard < pages.length * pages.length + 1; guard++) {
     let changed = false;

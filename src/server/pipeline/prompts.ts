@@ -1,4 +1,6 @@
-import type { PhotoMeta } from '../../shared/book';
+import type { CoverTemplateId, LayoutId, PhotoMeta, ThemeId } from '../../shared/book';
+import { COVER_TEMPLATE_IDS, LAYOUTS, LAYOUT_IDS } from '../../shared/layouts';
+import { THEMES, THEME_IDS } from '../../shared/themes';
 
 export const ANALYZE_SYSTEM = `You are the photo editor for a printed travel photobook. You are shown a batch of photos, each labelled "photo:<id>", plus a table of metadata. Analyse every photo and return JSON only, in the exact shape requested: { "photos": [ ... ] } with exactly one entry per photo, using the id from the label as "photoId".
 
@@ -22,4 +24,175 @@ export function analyzeUser(batch: PhotoMeta[]): string {
     [p.id, p.takenAt ?? 'unknown', p.gps ? `${round3(p.gps.lat)},${round3(p.gps.lon)}` : 'none', `${p.width}x${p.height}`].join(' | '),
   );
   return `Analyse these ${batch.length} photos. The images are attached in this order, each labelled photo:<id>.\n\nid | takenAt | gps (lat,lon) | size\n${rows.join('\n')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 2: book planning
+// ---------------------------------------------------------------------------
+
+/** When each layout earns its place. Keyed by LayoutId so a new layout cannot be left out of the prompt. */
+const LAYOUT_USE: Record<LayoutId, string> = {
+  'full-bleed': 'the few strongest single photos, edge to edge. The loudest page in the book.',
+  'hero-caption': 'a strong landscape with a caption beneath: a scene-setter.',
+  'two-portrait': 'two portraits from the same moment (two angles, a reaction, before/after).',
+  'two-landscape': 'two related landscapes stacked: a view and its detail, or two steps of a walk.',
+  'three-asym': 'a tall lead portrait with two supporting shots of the same scene.',
+  'four-grid': 'a busy stretch told in four photos: a market, a meal, street details.',
+  'one-big-two-small': 'a wide scene above two small close-ups from the same place.',
+  'margin-caption': 'one photo framed by white space: quieter heroes, close-ups, and any low-resolution photo.',
+  'chapter-opener': 'opens a chapter where the day or place changes: one portrait photo and the chapter title.',
+  quote: 'a text-only pause. Only when the note gives you a real line to use, or to fill a page.',
+  'end-page': 'the last page: one small photo floating in white space and an optional closing line.',
+  panorama: 'one wide photo across a left+right spread. ONE entry with ONE photo that counts as 2 pages.',
+};
+
+const THEME_USE: Record<ThemeId, string> = {
+  film: 'nostalgic, slow, warm light, heritage towns, quiet couples\' trips',
+  modern: 'cities, architecture, design, crisp daylight, minimal',
+  adventure: 'mountains, treks, road trips, wild landscapes, big skies',
+  family: 'family holidays, children, grandparents, celebrations, tender moments',
+};
+
+const COVER_USE: Record<CoverTemplateId, string> = {
+  'cover-fullbleed': 'one striking, uncluttered photo (calm sky, water or wall where the title can sit) across the whole cover. Never a low-resolution photo.',
+  'cover-framed': 'a strong but busier photo framed on a cloth ground in the theme colour.',
+  'cover-typographic': 'type-first, a small photo low on the right. When the title carries the book or no photo is cover-worthy.',
+  'cover-collage': 'a montage of the five best photos. For trips of many different moments.',
+};
+
+const prefs = (l: LayoutId) => LAYOUTS[l].slots.map((s) => s.prefer).join(', ');
+const LAYOUT_CATALOGUE = LAYOUT_IDS.map((id) => {
+  const l = LAYOUTS[id];
+  const n = l.slots.length;
+  const photos = n === 0 ? 'no photos' : `${n} photo${n === 1 ? '' : 's'} [${prefs(id)}]`;
+  const flags = [l.spread ? 'spread, counts as 2 pages' : '', l.fullPage ? 'full page' : ''].filter(Boolean);
+  const text = l.textFields.length ? `text: ${l.textFields.join(', ')}` : 'no text';
+  return `- ${id}: ${photos}${flags.length ? `; ${flags.join('; ')}` : ''}; ${text}. ${LAYOUT_USE[id]}`;
+}).join('\n');
+
+const THEME_LIST = THEME_IDS.map((id) => `- ${id} (${THEMES[id].label}): ${THEME_USE[id]}`).join('\n');
+const COVER_LIST = COVER_TEMPLATE_IDS.map((id) => `- ${id}: ${COVER_USE[id]}`).join('\n');
+
+export const PLAN_SYSTEM = `You are the designer and editor of a printed photobook: the person who looked at every photo and understood the trip. You turn a table of analysed photos into the complete plan for the book. The result should feel like a story someone designed, not photos poured into a grid. Return JSON only, in the exact shape requested.
+
+# The shape
+- title, subtitle, dateline, themeId, coverTemplateId, coverPhotoId, backPhotoId (or null), pages, unused.
+- pages: the interior pages in reading order. Each entry has:
+  - layout: an id from the catalogue below.
+  - photoIds: exactly as many ids as the layout has photo slots, in slot order.
+  - text: only the layout's text fields (caption, title or quote). Leave a field out when it has nothing worth saying.
+  - chapterTitle: on the first page of a chapter, the chapter's name; otherwise null.
+- unused: every photo id you did not place on a page.
+- Every photo id in the table appears exactly once: on one page or in unused. Never invent ids. The cover and back photos may also appear on a page.
+
+# Page count and panoramas
+- The interior must have EXACTLY the target page count given in the request.
+- Count every entry as 1 page, except a panorama, which counts as 2 pages.
+- A panorama is ONE entry with ONE photo. Do not add a second entry for its right half; the app creates it.
+- Page 1 is a right-hand page; then the spreads are pages 2+3, 4+5, and so on. A panorama must therefore start on an even page number (a left-hand page). Count carefully, remembering that earlier panoramas count 2.
+- Only photos flagged "pano" may be a panorama (wide, sharp enough, and with the subject away from the middle so no face falls into the binding). Use at most two. If no photo is flagged, use none.
+- More photos than pages can hold: put the weakest or most repetitive in unused. Fewer: give good photos their own pages, add chapter-openers, and only then quote pages. Never leave a slot empty.
+
+# Layout catalogue (slot orientation preferences in brackets)
+${LAYOUT_CATALOGUE}
+
+# Rhythm
+- Never use the same layout more than 2 times in a row.
+- A hero page (full-bleed, hero-caption, panorama, or margin-caption with a strong photo) roughly every 4–6 pages. Give the highest hero scores the biggest pages; put lower scores in the grids.
+- Start a new chapter with a chapter-opener where the day changes or the place changes. Short trips may have 2–3 chapters, long ones up to about 8.
+- Follow a busy grid page with a quiet one. Open strongly on page 1 (a chapter-opener or a hero) and close with end-page.
+- Match orientation: P photos in portrait slots, L photos in landscape slots; S fits anywhere.
+- Keep the photos in the given order, which is chronological. Small swaps within a chapter are fine when they make a better page.
+- Photos flagged "low" are under 200 DPI at full page and would print blurry. Never put them in full-bleed, hero-caption or panorama; use margin-caption or a multi-photo layout.
+- Put near-identical shots on the same page, or keep only the best one.
+
+# Captions
+- Sparse: about one caption per three pages. Most pages have no caption. Never caption every photo.
+- Specific and grounded: build each caption from the description, place and time in the table and from the user's note. Say what is particular about this moment: the light, the place, what people are doing.
+- Never invent names, places, food, weather, events or feelings that are not in the table or the note. If you cannot say something specific, write nothing.
+- Short: 3–12 words, plain sentence case. No exclamation marks, emoji or hashtags.
+- No clichés: never "Making memories", "Good times", "Memories made", "Wanderlust", "Adventure awaits", "Living our best life", "Unforgettable", "Paradise", "Squad" or anything like them.
+- Names: only names that appear in the user's note, and only at group level ("<names from the note> by the harbour" for a photo of the group). Never attach a name to one specific person in a photo. If you are unsure, leave names out.
+- Chapter titles: 1–4 words naming the place, day or moment ("The old port", "Day three, inland"). On a chapter-opener, chapterTitle becomes its title.
+- Quote pages: a short line taken from the user's note, or leave the quote empty (""). Never invent or attribute a famous quotation.
+- end-page: an optional quiet closing line in the same grounded voice.
+
+# Title and cover
+- title: short (1–5 words, ideally under 30 characters), evocative and specific to this trip: its place, its people or its defining moment. Prefer a concrete image over an abstraction. Never generic ("Our Trip", "Vacation 2024", "Memories", "Adventures", "Wanderlust", "Travel Diary"). Write in the language and script of the user's note.
+- subtitle: one short line that adds who, where or what (shaped like "A week with the cousins on the coast"), grounded in the note and the photos, or "".
+- dateline: copy the dateline given in the request exactly, or null when the request says there is none. Never make up dates.
+- coverPhotoId: the photo that could stand for the whole trip: high hero score, a clear subject, suited to the cover template. backPhotoId: a quiet, simple photo, or null.
+- coverTemplateId:
+${COVER_LIST}
+- themeId (fonts, colours and paper), chosen for the trip's mood:
+${THEME_LIST}
+
+Examples in these rules show the shape only; never reuse their wording.
+
+Output JSON only, with no commentary or code fences.`;
+
+export interface PlanPhotoRow {
+  /** The short alias used in the prompt (p1, p2, ...), not the stored id. */
+  id: string;
+  takenAt: string | null;
+  place: string | null;
+  description: string;
+  mood: string[];
+  heroScore: number;
+  orientation: 'L' | 'P' | 'S';
+  lowRes: boolean;
+  panorama: boolean;
+}
+
+const DESC_MAX = 80;
+const NOTE_MAX = 1500;
+const clean = (s: string) => s.replace(/[|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+export function capText(s: string, max: number): string {
+  const t = clean(s);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Local wall-clock time, minutes only; the server runs on the user's machine. */
+function shortTime(iso: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * The per-book request. One compact line per photo; no file names (they can contain personal names) and
+ * no GPS (place labels from stage 1 carry the same story at a fraction of the tokens).
+ */
+export function planUser(i: {
+  name: string; note: string; target: number; dateline: string | null; photos: PlanPhotoRow[];
+}): string {
+  const low = i.photos.filter((p) => p.lowRes).map((p) => p.id);
+  const pano = i.photos.filter((p) => p.panorama).map((p) => p.id);
+  const rows = i.photos.map((p) => {
+    const flags = [p.lowRes ? 'low' : '', p.panorama ? 'pano' : ''].filter(Boolean).join(' ') || '-';
+    return [
+      `photo:${p.id}`, shortTime(p.takenAt), p.place ? capText(p.place, 30) : '-',
+      p.description ? capText(p.description, DESC_MAX) : '(not analysed)',
+      p.mood.length ? p.mood.slice(0, 3).map((m) => capText(m, 15)).join(',') : '-',
+      p.heroScore.toFixed(2), p.orientation, flags,
+    ].join(' | ');
+  });
+  const note = i.note.trim() ? capText(i.note, NOTE_MAX) : '(none)';
+  return [
+    `Plan a book of exactly ${i.target} pages (a panorama counts as 2).`,
+    `Working title from the user: ${capText(i.name, 120) || '(none)'}`,
+    `User's note: ${note}`,
+    `Dateline: ${i.dateline ?? 'none (use null)'}`,
+    `Under 200 DPI at full page (never full-bleed, hero-caption or panorama): ${low.length ? low.join(', ') : 'none'}`,
+    `Panorama candidates: ${pano.length ? pano.join(', ') : 'none'}`,
+    '',
+    `${i.photos.length} photos in chronological order. Columns: id | taken (local time) | place | description | mood | hero score 0-1 | orientation (L landscape, P portrait, S square) | flags`,
+    ...rows,
+  ].join('\n');
 }

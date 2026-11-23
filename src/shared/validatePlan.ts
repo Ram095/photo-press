@@ -38,7 +38,13 @@ type DraftPage = PlanDraft['pages'][number];
 /** JSON Schema for providers' structured output (zod 4's built-in converter). */
 export const planDraftJsonSchema = z.toJSONSchema(PlanDraftSchema);
 
-export interface PlanContext { photos: PhotoMeta[]; target: number; print: PrintSettings }
+export interface PlanContext {
+  photos: PhotoMeta[];
+  target: number;
+  print: PrintSettings;
+  /** Lowest allowed page count (default 20). A rebuild plans only the pages around kept ones, so it may be lower. */
+  minPages?: number;
+}
 
 const MIN_PAGES = 20;
 const MAX_PAGES = 60;
@@ -57,7 +63,7 @@ function startPages(pages: DraftPage[]): number[] {
 }
 
 /** Printed size (mm) of a slot, bleed included on every side that touches the trim edge. */
-function slotSizeMm(layout: LayoutId, slotIndex: number, print: PrintSettings): { w: number; h: number } {
+export function slotSizeMm(layout: LayoutId, slotIndex: number, print: PrintSettings): { w: number; h: number } {
   const def = LAYOUTS[layout];
   const { rect, bleed } = def.slots[slotIndex];
   const b = bleed ? print.bleedMm : 0;
@@ -130,7 +136,8 @@ export function validatePlan(d: PlanDraft, ctx: PlanContext): { errors: string[]
 
   const total = totalPages(d.pages);
   if (total % 2 !== 0) errors.push(`page count ${total} is odd; it must be even (a panorama counts as 2 pages)`);
-  if (total < MIN_PAGES || total > MAX_PAGES) errors.push(`page count ${total} is outside ${MIN_PAGES}-${MAX_PAGES}`);
+  const minPages = ctx.minPages ?? MIN_PAGES;
+  if (total < minPages || total > MAX_PAGES) errors.push(`page count ${total} is outside ${minPages}-${MAX_PAGES}`);
   if (total !== ctx.target) errors.push(`page count is ${total} but the target is ${ctx.target} (a panorama counts as 2 pages)`);
 
   for (let i = 0; i < d.pages.length;) {
@@ -168,7 +175,7 @@ function layoutForCount(n: number, photo: PhotoMeta | undefined, print: PrintSet
 export function repairPlan(d: PlanDraft, ctx: PlanContext): PlanDraft {
   const byId = new Map(ctx.photos.map((p) => [p.id, p]));
   const print = ctx.print;
-  const target = Math.min(MAX_PAGES, Math.max(MIN_PAGES, ctx.target)) & ~1;
+  const target = Math.min(MAX_PAGES, Math.max(ctx.minPages ?? MIN_PAGES, ctx.target)) & ~1;
 
   const coverPhotoId = byId.has(d.coverPhotoId)
     ? d.coverPhotoId

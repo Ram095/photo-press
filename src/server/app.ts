@@ -1,8 +1,11 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs/promises';
 import multer from 'multer';
-import { BookSchema, type PhotoMeta } from '../shared/book';
+import { z } from 'zod';
+import { BookSchema, ModelChoiceSchema, ProviderNameSchema, type PhotoMeta } from '../shared/book';
 import { jobOptions } from './ai/registry';
+import { getJob, startJob } from './jobs';
+import { buildBook, estimateJobUsd } from './pipeline/plan';
 import { detectKind, findOriginal, ingestPhoto } from './images';
 import {
   UUID_RE, createProject, listProjects, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
@@ -103,6 +106,44 @@ export function createApp(): express.Express {
     const file = await findOriginal(req.params.id, req.params.photoId);
     if (!file) throw new HttpError(404, 'Photo not found');
     res.sendFile(file);
+  });
+
+  const BuildBody = z.object({
+    adjust: z.number().int().min(-3).max(3).default(0),
+    models: z.object({ understand: ModelChoiceSchema, plan: ModelChoiceSchema, art: ModelChoiceSchema }).partial().default({}),
+  });
+
+  app.post('/api/projects/:id/build', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const body = BuildBody.safeParse(req.body ?? {});
+    if (!body.success) throw new HttpError(400, `Invalid build request: ${body.error.message}`);
+    if (!(await loadPhotos(id)).length) throw new HttpError(400, 'Add some photos before building the book');
+    const models = { ...(await loadBook(id)).models, ...body.data.models };
+    try {
+      startJob(id, 'build', async (progress) => { await buildBook(id, { adjust: body.data.adjust, models, progress }); });
+    } catch (e) {
+      throw new HttpError(409, e instanceof Error ? e.message : 'A job is already running');
+    }
+    res.status(202).json(getJob(id));
+  });
+
+  app.get('/api/projects/:id/job', async (req, res) => {
+    await requireProject(req.params.id);
+    res.json(getJob(req.params.id));
+  });
+
+  app.get('/api/projects/:id/estimate', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const { job, provider, model } = req.query;
+    if (job !== 'understand' && job !== 'plan') throw new HttpError(400, 'job must be understand or plan');
+    const saved = (await loadBook(id)).models[job];
+    const p = provider === undefined ? saved.provider : ProviderNameSchema.safeParse(provider).data;
+    if (!p) throw new HttpError(400, `Unknown provider: ${String(provider)}`);
+    const m = typeof model === 'string' && model ? model : saved.model;
+    const count = (await loadPhotos(id)).length;
+    res.json({ usd: estimateJobUsd(job, count, { provider: p, model: m }) });
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

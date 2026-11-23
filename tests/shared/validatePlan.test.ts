@@ -223,3 +223,15 @@ describe('schema', () => {
     expect(planDraftJsonSchema).toMatchObject({ type: 'object' });
   });
 });
+
+describe('minPages (rebuild around kept pages)', () => {
+  test('validate and repair honour a lower minimum', () => {
+    const ps = photos(10);
+    const d = draft(ps.slice(0, 6).map((p, i) => entry(i % 2 ? 'full-bleed' : 'margin-caption', [p.id])), { unused: ps.slice(6).map((p) => p.id) });
+    expect(validatePlan(d, ctx(ps, 6)).errors.join('\n')).toMatch(/outside 20-60/);
+    expect(validatePlan(d, { ...ctx(ps, 6), minPages: 2 }).errors).toEqual([]);
+    const fixed = repairPlan(draft([entry('four-grid', ps.slice(0, 4).map((p) => p.id))]), { ...ctx(ps, 4), minPages: 2 });
+    expect(pageCount(fixed)).toBe(4);
+    expect(validatePlan(fixed, { ...ctx(ps, 4), minPages: 2 }).errors).toEqual([]);
+  });
+});

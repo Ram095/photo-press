@@ -4,3 +4,5 @@ projects/
 dist/
 .superpowers/
 .remember/
+sample-photos/
+.DS_Store

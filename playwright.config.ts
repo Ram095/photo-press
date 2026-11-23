@@ -10,6 +10,7 @@ const dist = path.join(root, 'dist');
 const projects = path.join(root, 'projects');
 
 export default defineConfig({
+  globalTeardown: './tests/e2e/teardown.ts',
   testDir: 'tests/e2e',
   testMatch: '*.spec.ts',
   timeout: 180_000,

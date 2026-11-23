@@ -85,6 +85,18 @@ test('photos in, book built, cover edited, print files out', async ({ page, requ
     await expect(again.getByRole('combobox', { name: 'Font' })).toHaveText('Playfair Display');
     await expect(again.getByLabel('Size (pt)')).toHaveValue('54');
 
+    // The cover preview itself renders the saved title: its text, its font, and 54 pt at the preview's zoom
+    // (scoped to the main canvas, not the template thumbnails; the preview sets --mm, pixels per millimetre, on the cover root; 54 pt = 54 * 25.4 / 72 mm).
+    const canvas = page.getByTestId('cover-canvas');
+    const title = canvas.getByTestId('layer-title');
+    await expect(title).toHaveText('Goa, Finally');
+    await expect(title).toHaveCSS('font-family', /Playfair Display/);
+    await expect(title).toHaveAttribute('data-fit', 'done');
+    const pxPerMm = await canvas.getByTestId('cover-root').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--mm')));
+    expect(pxPerMm).toBeGreaterThan(0);
+    const fontPx = await title.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(fontPx).toBeCloseTo((54 * 25.4 / 72) * pxPerMm, 0);
+
     // 7. Export for print: both PDFs listed, interior.pdf downloads and has pages
     await page.getByRole('button', { name: 'Export for print' }).click();
     const dialog = page.getByRole('dialog');

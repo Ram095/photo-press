@@ -168,6 +168,59 @@ describe('redoPage', () => {
   });
 });
 
+describe('applyRedo concurrency', () => {
+  const CHANGED = 'The book changed while redoing this page — try again';
+  const pick = async (b: Awaited<ReturnType<typeof withUnused>>, pageIdx: number) => {
+    stub(() => ({ layout: 'margin-caption', photoIds: ['p2'], text: {}, chapterTitle: null }));
+    return redo.redoPage(b.book, b.book.pages[pageIdx].id, { photos: b.photos, analyses: b.analyses }, STUB);
+  };
+  const exactlyOnce = (b: Book, all: string[]) => {
+    const ids = b.pages.flatMap((p) => (p.text.continuation === 'true' ? [] : p.slots.map((s) => s.photoId!)));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((x) => b.unused.includes(x))).toEqual([]);
+    expect(new Set([...ids, ...b.unused])).toEqual(new Set(all));
+  };
+
+  it('409s and changes nothing when a candidate was placed on another page meanwhile', async () => {
+    const b = await withUnused(3);
+    const i = firstSingle(b.book);
+    const page = await pick(b, i);
+    const taken = page.slots[0].photoId!;
+    const changed = structuredClone(b.book);
+    const j = changed.pages.findIndex((p, k) => k !== i && p.layout !== 'panorama' && p.slots.length === 1);
+    changed.pages[j].slots[0].photoId = taken;
+    changed.unused = changed.unused.filter((x) => x !== taken);
+    const before = structuredClone(changed);
+    expect(() => redo.applyRedo(changed, page)).toThrow(CHANGED);
+    expect(changed).toEqual(before);
+  });
+
+  it('409s when the photo vanished from the book mid-call', async () => {
+    const b = await withUnused(3);
+    const page = await pick(b, firstSingle(b.book));
+    const changed = { ...b.book, unused: b.book.unused.filter((x) => x !== page.slots[0].photoId) };
+    expect(() => redo.applyRedo(changed, page)).toThrow(CHANGED);
+  });
+
+  it('second of two redos that pick the same unused photo gets a 409', async () => {
+    const b = await withUnused(3);
+    const i = firstSingle(b.book);
+    const j = b.book.pages.findIndex((p, k) => k > i && p.layout !== 'panorama' && p.slots.length === 1 && !p.userEdited);
+    const a = await pick(b, i);
+    const c = await pick(b, j);
+    expect(a.slots[0].photoId).toBe(c.slots[0].photoId);
+    const once = redo.applyRedo(b.book, a);
+    expect(() => redo.applyRedo(once, c)).toThrow(CHANGED);
+    exactlyOnce(once, b.photos.map((p) => p.id));
+  });
+
+  it('after a successful apply every photo is in exactly one of pages or unused', async () => {
+    const b = await withUnused(5);
+    const next = redo.applyRedo(b.book, await pick(b, firstSingle(b.book)));
+    exactlyOnce(next, b.photos.map((p) => p.id));
+  });
+});
+
 describe('suggestTitles', () => {
   it('returns exactly 5 with non-empty titles (fake)', async () => {
     const { book, photos, analyses } = await built();

@@ -168,6 +168,11 @@ export function applyRedo(book: Book, page: Page, force = false): Book {
   const next = structuredClone(book);
   const had = pagePhotos(book.pages[i]);
   const has = pagePhotos(page);
+  // The model ran outside the lock: every photo it chose must still be free (unused or already on this page).
+  const elsewhere = new Set(book.pages.flatMap((p, k) => (k === i ? [] : pagePhotos(p))));
+  if (has.some((id) => elsewhere.has(id) || (!book.unused.includes(id) && !had.includes(id)))) {
+    throw new HttpError(409, 'The book changed while redoing this page — try again');
+  }
   next.pages[i] = page;
   const onPages = new Set(next.pages.flatMap(pagePhotos));
   next.unused = [...next.unused.filter((id) => !has.includes(id)), ...had.filter((id) => !onPages.has(id) && !next.unused.includes(id))];

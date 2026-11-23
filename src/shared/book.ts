@@ -34,15 +34,16 @@ export const PhotoMetaSchema = z.object({
 });
 export type PhotoMeta = z.infer<typeof PhotoMetaSchema>;
 
+const unit = z.number().min(0).max(1);
 export const PhotoAnalysisSchema = z.object({
   photoId: PhotoIdSchema,
   description: z.string(),
   place: z.string().nullable(),
-  peopleCount: z.number(),
+  peopleCount: z.number().int().min(0),
   mood: z.array(z.string()),
-  quality: z.object({ sharpness: z.number(), exposure: z.number(), composition: z.number() }),
-  focal: z.object({ x: z.number(), y: z.number() }),
-  heroScore: z.number(),
+  quality: z.object({ sharpness: unit, exposure: unit, composition: unit }),
+  focal: z.object({ x: unit, y: unit }),
+  heroScore: unit,
   duplicateOf: PhotoIdSchema.nullable(),
   isDefault: z.boolean().optional(),
 });

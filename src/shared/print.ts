@@ -18,6 +18,18 @@ export const DEFAULT_PRINT: PrintSettings = {
   cropMarks: false,
 };
 
+/** Allowed [min, max] in mm for each editable print value (the Settings panel and the presets route share these). */
+export const PRINT_LIMITS = {
+  trimMm: [150, 330],
+  bleedMm: [0, 10],
+  safeMm: [0, 20],
+  gutterMm: [0, 30],
+  wrapMm: [0, 30],
+  paperThicknessMm: [0.05, 1],
+  spineExtraMm: [0, 10],
+  spineOverrideMm: [0, 60],
+} as const satisfies Record<string, readonly [number, number]>;
+
 const MM_PER_INCH = 25.4;
 
 /** Spine width: the override if set, else (pages / 2) leaves * paper thickness + extra. */

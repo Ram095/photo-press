@@ -9,6 +9,7 @@ import { HttpError } from './httpError';
 import { ART_STYLES, assertCanRestyle, generateCoverArt, suggestArtPrompt } from './pipeline/coverArt';
 import { buildBook, estimateJobUsd } from './pipeline/plan';
 import { applyRedo, redoPage, suggestTitles } from './pipeline/redo';
+import { readPresets, writePresets, PresetsSchema } from './presets';
 import { detectKind, findOriginal, ingestPhoto } from './images';
 import {
   UUID_RE, createProject, listProjects, loadAnalysis, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
@@ -37,6 +38,17 @@ export function createApp(): express.Express {
   // Capability/availability only; never includes key values.
   app.get('/api/providers', (_req, res) => {
     res.json({ understand: jobOptions('understand'), plan: jobOptions('plan'), art: jobOptions('art') });
+  });
+
+  app.get('/api/print-presets', async (_req, res) => {
+    res.json(await readPresets());
+  });
+
+  app.put('/api/print-presets', async (req, res) => {
+    const parsed = PresetsSchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, `Invalid presets: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+    await writePresets(parsed.data);
+    res.json(parsed.data);
   });
 
   app.post('/api/projects', async (req, res) => {

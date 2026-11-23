@@ -1,4 +1,4 @@
-import type { Book, Job, PhotoMeta } from '@shared/book';
+import type { Book, Job, PhotoMeta, PrintSettings } from '@shared/book';
 import type { PhotoSize } from './book/units';
 import type { JobKind, JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
 
@@ -89,3 +89,6 @@ export type ArtSize = 'preview' | 'print';
 export const artUrl = (id: string, artId: string, size: ArtSize = 'preview') => `/api/projects/${id}/art/${artId}?size=${size}`;
 /** An `artUrl` bound to one project, in the shape CoverView takes. */
 export const artUrlFor = (id: string) => (artId: string, size: ArtSize) => artUrl(id, artId, size);
+
+export const getPrintPresets = () => request<PrintSettings[]>('/api/print-presets');
+export const putPrintPresets = (presets: PrintSettings[]) => request<PrintSettings[]>('/api/print-presets', json('PUT', presets));

@@ -7,8 +7,10 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 const JOB_LABELS: Record<Job, string> = { understand: 'Reads photos', plan: 'Plans layout', art: 'Paints cover art' };
 const encode = (c: ModelChoice) => `${c.provider}::${c.model}`;
 
-export function ModelPicker({ job, options, value, onChange }: {
+export function ModelPicker({ job, options, value, onChange, label }: {
   job: Job;
+  /** Overrides the default row label. */
+  label?: string;
   options: ProviderOption[];
   value: ModelChoice;
   onChange: (c: ModelChoice) => void;
@@ -16,7 +18,7 @@ export function ModelPicker({ job, options, value, onChange }: {
   const disabled = options.filter((o) => o.disabledReason || o.models.length === 0);
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={`model-${job}`} className="text-xs uppercase tracking-wider text-muted-foreground">{JOB_LABELS[job]}</Label>
+      <Label htmlFor={`model-${job}`} className="text-xs uppercase tracking-wider text-muted-foreground">{label ?? JOB_LABELS[job]}</Label>
       <Select
         value={encode(value)}
         onValueChange={(v) => {

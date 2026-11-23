@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BookOpen, ChevronLeft, LayoutGrid, ChevronRight, Download, Loader2, Redo2, Ruler, Undo2 } from 'lucide-react';
+import { BookOpen, ChevronLeft, LayoutGrid, ChevronRight, Download, Loader2, Redo2, Ruler, Settings, Undo2 } from 'lucide-react';
 import type { Book, Crop, Page, PhotoMeta } from '@shared/book';
 import type { JobProgress } from '@shared/api';
 import {
@@ -23,6 +23,8 @@ import SlotLayer from '@/editor/SlotLayer';
 import Tray from '@/editor/Tray';
 import CoverArtPanel from '@/cover/CoverArtPanel';
 import CoverDesigner from '@/cover/CoverDesigner';
+import SettingsPanel from '@/settings/SettingsPanel';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { mergeRedo } from '@/editor/mergeRedo';
 import type { DragPayload } from '@/editor/dnd';
 
@@ -64,6 +66,7 @@ export default function Editor() {
   const [redoing, setRedoing] = useState<string | null>(null);
   const [confirmRedo, setConfirmRedo] = useState<string | null>(null);
   const [guides, setGuides] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // The open page lives in the URL (?page=N, 1-based) so a refresh comes back to the same spread.
   const [params, setParams] = useSearchParams();
   const lastIndex = useRef(Math.max(0, Number(params.get('page') ?? 1) - 1) || 0);
@@ -281,13 +284,24 @@ export default function Editor() {
       onRedo={redo}
       guides={guides}
       onGuides={() => setGuides((g) => !g)}
+      onSettings={() => setSettingsOpen(true)}
     />
+  );
+  const settings = (
+    <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
+      <SheetContent>
+        <SheetTitle>Settings</SheetTitle>
+        <SheetDescription>AI models and print settings for this book. Your pages and cover are never changed here.</SheetDescription>
+        <SettingsPanel book={book} apply={apply} />
+      </SheetContent>
+    </Sheet>
   );
 
   if (coverView) {
     return (
       <Shell>
         {topBar}
+        {settings}
         <CoverDesigner book={book} apply={apply} photos={photos} artPanel={<CoverArtPanel book={book} apply={apply} photos={photos} />} />
       </Shell>
     );
@@ -296,6 +310,7 @@ export default function Editor() {
   return (
     <Shell>
       {topBar}
+      {settings}
       <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18.5rem]">
         <div className="flex min-h-0 flex-col border-r border-border/70 bg-background/40">
           <Tray
@@ -462,6 +477,7 @@ interface TopBarProps {
   onRedo: () => void;
   guides: boolean;
   onGuides: () => void;
+  onSettings: () => void;
 }
 
 function TopBar(p: TopBarProps) {
@@ -511,6 +527,7 @@ function TopBar(p: TopBarProps) {
         >
           <Ruler />
         </Button>}
+        <Button variant="ghost" size="icon-sm" aria-label="Settings" title="AI models and print settings" onClick={p.onSettings}><Settings /></Button>
         <Button size="sm" className="ml-2" disabled title="PDF export is on its way"><Download /> Export</Button>
       </div>
     </header>

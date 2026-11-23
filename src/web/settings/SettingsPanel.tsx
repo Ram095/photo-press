@@ -69,41 +69,59 @@ function ModelsTab({ book, apply }: { book: Book; apply: Apply }) {
 
 type NumKey = 'trimMm' | 'bleedMm' | 'safeMm' | 'gutterMm' | 'wrapMm' | 'paperThicknessMm' | 'spineExtraMm';
 
-/** A mm field: valid input is applied as you type; invalid input shows an inline error and is not applied. */
-function MmField({ id, label, name, value, range, nullable, onCommit }: {
+/**
+ * A mm field. Typing shows validation live but applies nothing; the value is committed on blur or Enter
+ * (one undo step per commit). Escape reverts to the last applied value. `onDraft` previews a valid draft
+ * (undefined when invalid or settled) so readouts can follow along without committing.
+ */
+function MmField({ id, label, name, value, range, nullable, onCommit, onDraft }: {
   id: string; label: string; name: string; value: number | null; range: readonly [number, number];
-  nullable?: boolean; onCommit: (n: number | null) => void;
+  nullable?: boolean; onCommit: (n: number | null) => void; onDraft?: (n: number | null | undefined) => void;
 }) {
-  const [draft, setDraft] = useState(value === null ? '' : fmt(value));
+  const show = (v: number | null) => (v === null ? '' : fmt(v));
+  const [draft, setDraft] = useState(show(value));
   const [error, setError] = useState<string | null>(null);
   // Follow outside changes (undo, preset) unless the user is mid-typing something invalid.
   useEffect(() => {
     if (error) return;
     const cur = draft.trim() === '' ? null : Number(draft);
-    if (cur !== value) setDraft(value === null ? '' : fmt(value));
+    if (cur !== value) { setDraft(show(value)); onDraft?.(undefined); }
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The draft's value: a number, null (blank, when allowed) or an error message. */
+  const parse = (text: string): { ok: true; n: number | null } | { ok: false; msg: string } => {
+    const msg = `${name} must be ${range[0]}–${range[1]} mm${nullable ? ' (or blank)' : ''}`;
+    if (text.trim() === '') return nullable ? { ok: true, n: null } : { ok: false, msg };
+    const n = Number(text);
+    return Number.isFinite(n) && n >= range[0] && n <= range[1] ? { ok: true, n } : { ok: false, msg };
+  };
 
   const change = (text: string) => {
     setDraft(text);
-    if (text.trim() === '') {
-      if (nullable) { setError(null); onCommit(null); } else setError(`${name} must be ${range[0]}–${range[1]} mm`);
-      return;
-    }
-    const n = Number(text);
-    if (!Number.isFinite(n) || n < range[0] || n > range[1]) {
-      setError(`${name} must be ${range[0]}–${range[1]} mm${nullable ? ' (or blank)' : ''}`);
-      return;
-    }
-    setError(null);
-    onCommit(n);
+    const r = parse(text);
+    setError(r.ok ? null : r.msg);
+    onDraft?.(r.ok ? r.n : undefined);
   };
+
+  const commit = () => {
+    const r = parse(draft);
+    if (!r.ok) { setError(r.msg); return; }
+    if (r.n !== value) onCommit(r.n);
+    onDraft?.(undefined);
+  };
+
+  const revert = () => { setDraft(show(value)); setError(null); onDraft?.(undefined); };
 
   return (
     <div className="space-y-1">
       <Label htmlFor={id} className="text-xs">{label}</Label>
       <Input
         id={id} inputMode="decimal" value={draft} aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-err` : undefined} onChange={(e) => change(e.target.value)}
+        aria-describedby={error ? `${id}-err` : undefined} onChange={(e) => change(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') { e.stopPropagation(); revert(); }
+        }}
       />
       {error && <p id={`${id}-err`} className="text-xs text-destructive">{error}</p>}
     </div>
@@ -131,6 +149,9 @@ function PrintTab({ book, apply }: { book: Book; apply: Apply }) {
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Partial<PrintSettings>>({});
+  const draftOf = (key: keyof PrintSettings) => (n: number | null | undefined) =>
+    setPreview((p) => { const { [key]: _gone, ...rest } = p; return n === undefined ? rest : { ...rest, [key]: n }; });
 
   useEffect(() => { getPrintPresets().then(setPresets, (e: Error) => toast.error(e.message)); }, []);
 
@@ -171,7 +192,8 @@ function PrintTab({ book, apply }: { book: Book; apply: Apply }) {
     if (await savePresets(presets.map((p) => (p === current ? { ...print } : p)))) toast.success(`Updated preset “${print.presetName}”`);
   };
 
-  const sheet = coverSheet(book.pages.length, print);
+  const shown = { ...print, ...preview };
+  const sheet = coverSheet(book.pages.length, shown);
 
   return (
     <div className="space-y-5">
@@ -228,7 +250,7 @@ function PrintTab({ book, apply }: { book: Book; apply: Apply }) {
           </SelectContent>
         </Select>
         {trimChoice === 'custom' && (
-          <MmField id="print-trimMm" label="Trim (mm)" name="Trim" value={print.trimMm} range={PRINT_LIMITS.trimMm} onCommit={(n) => write({ trimMm: n ?? print.trimMm })} />
+          <MmField id="print-trimMm" label="Trim (mm)" name="Trim" value={print.trimMm} range={PRINT_LIMITS.trimMm} onCommit={(n) => write({ trimMm: n ?? print.trimMm })} onDraft={draftOf('trimMm')} />
         )}
         {trimChanged && <p className="text-xs text-muted-foreground">Changing size keeps your layout; check photo sharpness badges</p>}
       </div>
@@ -236,10 +258,10 @@ function PrintTab({ book, apply }: { book: Book; apply: Apply }) {
       <div className="grid grid-cols-2 gap-3">
         {FIELDS.map((f) => (
           <MmField key={f.key} id={`print-${f.key}`} label={f.label} name={f.name} value={print[f.key]} range={PRINT_LIMITS[f.key]}
-            onCommit={(n) => n !== null && write({ [f.key]: n })} />
+            onCommit={(n) => n !== null && write({ [f.key]: n })} onDraft={draftOf(f.key)} />
         ))}
         <MmField id="print-spineOverrideMm" label="Spine override (mm)" name="Spine override" nullable value={print.spineOverrideMm}
-          range={PRINT_LIMITS.spineOverrideMm} onCommit={(n) => write({ spineOverrideMm: n })} />
+          range={PRINT_LIMITS.spineOverrideMm} onCommit={(n) => write({ spineOverrideMm: n })} onDraft={draftOf('spineOverrideMm')} />
       </div>
 
       <label className="flex items-center gap-2 text-sm">
@@ -248,7 +270,7 @@ function PrintTab({ book, apply }: { book: Book; apply: Apply }) {
       </label>
 
       <div className="rounded-md border border-border/70 bg-muted/40 p-3 text-sm" aria-live="polite">
-        <p>Spine: {fmt(spineWidthMm(book.pages.length, print))} mm</p>
+        <p>Spine: {fmt(spineWidthMm(book.pages.length, shown))} mm</p>
         <p>Cover sheet: {fmt(sheet.w)} × {fmt(sheet.h)} mm</p>
       </div>
     </div>

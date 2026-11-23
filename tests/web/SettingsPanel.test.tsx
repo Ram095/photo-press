@@ -38,7 +38,7 @@ function setup(over: (b: Book) => void = () => {}) {
     return <SettingsPanel book={book} apply={apply} />;
   }
   render(<Harness />);
-  return { initial, latest: () => commits[commits.length - 1] ?? initial };
+  return { initial, commits: () => commits, latest: () => commits[commits.length - 1] ?? initial };
 }
 
 beforeEach(() => {
@@ -77,29 +77,51 @@ describe('SettingsPanel print', () => {
     return { user, ...h };
   }
 
-  it('a spine override of 12 shows "Spine: 12 mm"', async () => {
+  it('a spine override of 12 shows "Spine: 12 mm" live and commits on blur', async () => {
     const { user, latest } = await openPrint();
     const f = screen.getByLabelText('Spine override (mm)');
     await user.clear(f);
     await user.type(f, '12');
-    expect(screen.getByText('Spine: 12 mm')).toBeInTheDocument();
+    expect(screen.getByText('Spine: 12 mm')).toBeInTheDocument(); // draft preview
+    expect(latest().print.spineOverrideMm).toBeNull(); // nothing applied yet
+    await user.tab();
     expect(latest().print.spineOverrideMm).toBe(12);
     expect(screen.getByText(/Cover sheet: 467\.1 × 245\.55 mm/)).toBeInTheDocument();
     await user.clear(f);
+    await user.tab();
     expect(latest().print.spineOverrideMm).toBeNull();
   });
 
-  it('invalid input shows an inline error and is not applied', async () => {
-    const { user, latest } = await openPrint();
+  it('typing without blur applies nothing; blur applies once; Enter commits too', async () => {
+    const { user, initial, latest, commits } = await openPrint();
+    const f = screen.getByLabelText('Gutter (mm)');
+    await user.clear(f);
+    await user.type(f, '11');
+    expect(latest().print.gutterMm).toBe(initial.print.gutterMm);
+    expect(commits()).toHaveLength(0);
+    await user.tab();
+    expect(latest().print.gutterMm).toBe(11);
+    expect(commits()).toHaveLength(1);
+    await user.clear(f);
+    await user.type(f, '12{Enter}');
+    expect(latest().print.gutterMm).toBe(12);
+    expect(commits()).toHaveLength(2);
+  });
+
+  it('invalid input shows a live inline error; blur applies nothing and the error stays; Escape reverts', async () => {
+    const { user, initial, latest, commits } = await openPrint();
     const f = screen.getByLabelText('Bleed (mm)');
     await user.clear(f);
     await user.type(f, '11');
     expect(screen.getByText('Bleed must be 0–10 mm')).toBeInTheDocument();
-    expect(latest().print.bleedMm).toBe(1); // '1' was valid on the way to '11'; the invalid 11 never lands
-    await user.clear(f);
-    await user.type(f, '4');
+    await user.tab();
+    expect(screen.getByText('Bleed must be 0–10 mm')).toBeInTheDocument();
+    expect(commits()).toHaveLength(0);
+    expect(latest().print.bleedMm).toBe(initial.print.bleedMm);
+    await user.click(f);
+    await user.keyboard('{Escape}');
     expect(screen.queryByText('Bleed must be 0–10 mm')).toBeNull();
-    expect(latest().print.bleedMm).toBe(4);
+    expect(f).toHaveValue(String(initial.print.bleedMm));
   });
 
   it('changing the trim applies it and notes the layout is kept', async () => {
@@ -141,6 +163,7 @@ describe('SettingsPanel print', () => {
     const f = screen.getByLabelText('Gutter (mm)');
     await user.clear(f);
     await user.type(f, '12');
+    await user.tab();
     await user.click(screen.getByRole('button', { name: 'Update preset' }));
     await waitFor(() => expect(api.putPrintPresets).toHaveBeenCalled());
     const sent = vi.mocked(api.putPrintPresets).mock.calls[0][0];

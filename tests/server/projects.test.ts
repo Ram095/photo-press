@@ -68,4 +68,17 @@ describe('API', () => {
     await request(app).get(`/api/projects/${id}/photos/${crypto.randomUUID()}/thumb`).expect(404);
     await request(app).get(`/api/projects/${id}/photos/bad/thumb`).expect(400);
   });
+
+  it('keeps every photo when uploads to one project run concurrently', async () => {
+    const { id } = (await request(app).post('/api/projects').send({ name: 'C', note: '' })).body;
+    const send = async () => request(app).post(`/api/projects/${id}/photos`)
+      .attach('photos', await exifJpeg(), 'a.jpg')
+      .attach('photos', await plainJpeg(), 'b.jpg');
+    const [r1, r2] = await Promise.all([send(), send()]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    const listed = (await request(app).get(`/api/projects/${id}/photos`).expect(200)).body;
+    expect(listed).toHaveLength(4);
+    expect(new Set(listed.map((p: { id: string }) => p.id)).size).toBe(4);
+  });
 });

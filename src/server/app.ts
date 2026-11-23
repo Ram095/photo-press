@@ -1,10 +1,10 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs/promises';
 import multer from 'multer';
-import { BookSchema } from '../shared/book';
+import { BookSchema, type PhotoMeta } from '../shared/book';
 import { detectKind, findOriginal, ingestPhoto } from './images';
 import {
-  UUID_RE, createProject, listProjects, loadBook, loadPhotos, projectPath, saveBook, savePhotos,
+  UUID_RE, createProject, listProjects, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
 } from './projects';
 
 class HttpError extends Error {
@@ -60,23 +60,25 @@ export function createApp(): express.Express {
     const id = req.params.id as string;
     await requireProject(id);
     const files = (req.files ?? []) as Express.Multer.File[];
-    const photos = await loadPhotos(id);
-    const added = [];
+    const added: PhotoMeta[] = [];
     const skipped: { fileName: string; reason: string }[] = [];
-    for (const f of files) {
-      if (!detectKind(f.buffer)) {
-        skipped.push({ fileName: f.originalname, reason: 'Unsupported file type (need JPEG, PNG, HEIC or HEIF)' });
-        continue;
+    await withProjectLock(id, async () => {
+      const photos = await loadPhotos(id);
+      for (const f of files) {
+        if (!detectKind(f.buffer)) {
+          skipped.push({ fileName: f.originalname, reason: 'Unsupported file type (need JPEG, PNG, HEIC or HEIF)' });
+          continue;
+        }
+        try {
+          const meta = await ingestPhoto(id, f);
+          photos.push(meta);
+          added.push(meta);
+        } catch (e) {
+          skipped.push({ fileName: f.originalname, reason: e instanceof Error ? e.message : 'Could not read image' });
+        }
       }
-      try {
-        const meta = await ingestPhoto(id, f);
-        photos.push(meta);
-        added.push(meta);
-      } catch (e) {
-        skipped.push({ fileName: f.originalname, reason: e instanceof Error ? e.message : 'Could not read image' });
-      }
-    }
-    await savePhotos(id, photos);
+      await savePhotos(id, photos);
+    });
     res.json({ photos: added, skipped });
   });
 

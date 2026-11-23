@@ -17,6 +17,18 @@ export function projectPath(id: string, ...parts: string[]): string {
   return full;
 }
 
+const locks = new Map<string, Promise<unknown>>();
+
+/** Serialise async read-modify-write sections per project id (in-process promise chain). */
+export function withProjectLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const prev = locks.get(id) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  locks.set(id, tail);
+  void tail.then(() => { if (locks.get(id) === tail) locks.delete(id); });
+  return run;
+}
+
 async function writeJsonAtomic(file: string, data: unknown): Promise<void> {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2));

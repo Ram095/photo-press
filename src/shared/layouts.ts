@@ -1,5 +1,5 @@
 import type { Rect } from './print';
-import type { Cover, CoverBackground, PhotoId, TextLayer, TextStyle } from './book';
+import type { Cover, CoverBackground, CoverInset, PhotoId, TextLayer, TextStyle } from './book';
 import { THEMES, type Theme, type ThemeId } from './themes';
 
 // ---------------------------------------------------------------------------
@@ -180,16 +180,16 @@ function layer(
 
 /**
  * A starting arrangement of layers for the cover designer. Positions are fractions of the panel,
- * top-left of each text box. Renderer conventions per template:
+ * top-left of each text box. Per template:
  *  - cover-fullbleed: photo over the whole wrap, light type with shadow.
- *  - cover-framed: the photo is matted inside a frame on a cloth ground in the theme accent; type sits on the ground.
- *  - cover-typographic: linen in the paper colour, type-first.
+ *  - cover-framed: cloth ground in the theme accent, a large inset photo, type centred beneath it.
+ *  - cover-typographic: paper-coloured linen, type-first, a small inset photo low on the right.
  *  - cover-collage: photos tiled, title on a paper band.
  * Templates that need a photo fall back to a plain colour ground when there are none.
  */
 export function coverTemplate(
   id: CoverTemplateId, ctx: CoverTemplateContext,
-): Pick<Cover, 'templateId' | 'background' | 'textLayers'> {
+): Pick<Cover, 'templateId' | 'background' | 'inset' | 'textLayers'> {
   const t = THEMES[ctx.themeId];
   const { paper, ink, accent, muted } = t.colors;
   const hasPhoto = ctx.photoIds.length > 0;
@@ -199,6 +199,7 @@ export function coverTemplate(
   const dateVisible = ctx.dateline !== null && ctx.dateline !== '';
 
   let background: CoverBackground;
+  let inset: CoverInset | null = null;
   let front: TextLayer[];
   let spineColor: string;
   let backColor: string;
@@ -223,8 +224,9 @@ export function coverTemplate(
       break;
     }
     case 'cover-framed': {
-      background = { kind: 'photo', photoId: ctx.photoIds[0], crop: CENTER_CROP };
-      // The frame occupies roughly the upper 64% of the panel; type is centred beneath it on the cloth.
+      background = { kind: 'color', color: accent, texture: 'cloth' };
+      // A large framed photo fills the upper panel; type is centred beneath it on the cloth.
+      inset = { photoId: ctx.photoIds[0], crop: CENTER_CROP, rect: r(0.12, 0.1, 0.76, 0.58) };
       front = [
         layer('title', 'title', 'front', ctx.title, 0.1, 0.74, 0.8,
           style(t.displayFont, paper, { sizePt: 40, ...voice, align: 'center' })),
@@ -239,11 +241,12 @@ export function coverTemplate(
     }
     case 'cover-typographic': {
       background = plain;
-      // Big type set high and left, a long run of paper, then the dateline pinned near the foot.
+      // Big type set high and left, a small photo low on the right, the dateline pinned near the foot.
+      if (hasPhoto) inset = { photoId: ctx.photoIds[0], crop: CENTER_CROP, rect: r(0.6, 0.64, 0.3, 0.2) };
       front = [
         layer('title', 'title', 'front', ctx.title, 0.1, 0.22, 0.78,
           style(t.displayFont, ink, { sizePt: 72, ...voice })),
-        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.1, 0.56, 0.6,
+        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.1, 0.56, 0.46,
           style(t.bodyFont, accent, { sizePt: 15, lineHeight: 1.3, italic: t.captionStyle === 'italic-serif' })),
         layer('dateline', 'dateline', 'front', dateText, 0.1, 0.88, 0.8,
           style(t.bodyFont, muted, datelineVoice), dateVisible),
@@ -278,5 +281,5 @@ export function coverTemplate(
   const back = layer('back', 'back', 'back', '', 0.12, 0.8, 0.76,
     style(t.bodyFont, backColor, { sizePt: 9, lineHeight: 1.45, shadow: onPhoto }));
 
-  return { templateId: id, background, textLayers: [...front, spine, back] };
+  return { templateId: id, background, inset, textLayers: [...front, spine, back] };
 }

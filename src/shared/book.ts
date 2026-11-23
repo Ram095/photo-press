@@ -105,9 +105,20 @@ export const CoverBackgroundSchema = z.discriminatedUnion('kind', [
 ]);
 export type CoverBackground = z.infer<typeof CoverBackgroundSchema>;
 
+export const RectSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
+
+/** A photo placed on top of the cover background (framed or typographic covers). */
+export const CoverInsetSchema = z.object({
+  photoId: PhotoIdSchema,
+  crop: CropSchema,
+  rect: RectSchema, // fractions of the front panel
+});
+export type CoverInset = z.infer<typeof CoverInsetSchema>;
+
 export const CoverSchema = z.object({
   templateId: CoverTemplateIdSchema,
   background: CoverBackgroundSchema,
+  inset: CoverInsetSchema.nullable(),
   backPhotoId: PhotoIdSchema.nullable(),
   textLayers: z.array(TextLayerSchema),
   userEdited: z.boolean(),

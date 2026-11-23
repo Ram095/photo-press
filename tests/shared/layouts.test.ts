@@ -90,6 +90,24 @@ describe('cover templates', () => {
     }
   });
 
+  test('typographic and framed carry the first photo as an inset; fullbleed has none', () => {
+    const typo = coverTemplate('cover-typographic', ctx);
+    expect(typo.background.kind).toBe('color');
+    expect(typo.inset?.photoId).toBe('p1');
+    const framed = coverTemplate('cover-framed', ctx);
+    expect(framed.background).toMatchObject({ kind: 'color', texture: 'cloth' });
+    expect(framed.inset?.photoId).toBe('p1');
+    expect(framed.inset!.rect.w * framed.inset!.rect.h).toBeGreaterThan(typo.inset!.rect.w * typo.inset!.rect.h);
+    for (const c of [typo, framed]) {
+      const { x, y, w, h } = c.inset!.rect;
+      expect(x).toBeGreaterThanOrEqual(0); expect(y).toBeGreaterThanOrEqual(0);
+      expect(x + w).toBeLessThanOrEqual(1); expect(y + h).toBeLessThanOrEqual(1);
+    }
+    expect(coverTemplate('cover-fullbleed', ctx).inset).toBeNull();
+    expect(coverTemplate('cover-collage', ctx).inset).toBeNull();
+    expect(coverTemplate('cover-framed', { ...ctx, photoIds: [] }).inset).toBeNull();
+  });
+
   test('photo templates use the photos', () => {
     expect(coverTemplate('cover-fullbleed', ctx).background).toMatchObject({ kind: 'photo', photoId: 'p1' });
     expect(coverTemplate('cover-collage', ctx).background).toMatchObject({ kind: 'collage' });

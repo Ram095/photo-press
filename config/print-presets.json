@@ -1,0 +1,26 @@
+[
+  {
+    "presetName": "Local shop – 8.25 hardbound",
+    "trimMm": 209.55,
+    "bleedMm": 3,
+    "safeMm": 6,
+    "gutterMm": 10,
+    "wrapMm": 18,
+    "paperThicknessMm": 0.25,
+    "spineExtraMm": 3,
+    "spineOverrideMm": null,
+    "cropMarks": false
+  },
+  {
+    "presetName": "Local shop – 10.25 hardbound",
+    "trimMm": 260.35,
+    "bleedMm": 3,
+    "safeMm": 6,
+    "gutterMm": 10,
+    "wrapMm": 18,
+    "paperThicknessMm": 0.25,
+    "spineExtraMm": 3,
+    "spineOverrideMm": null,
+    "cropMarks": false
+  }
+]

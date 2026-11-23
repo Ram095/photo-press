@@ -54,7 +54,11 @@ export function createGeminiAdapter(client?: GoogleGenAI): ProviderAdapter {
         return Buffer.from(data, 'base64');
       };
       // generateContent yields one image per call.
-      return Promise.all(Array.from({ length: req.count }, one));
+      // Keep what succeeded; only fail when every call did.
+      const settled = await Promise.allSettled(Array.from({ length: req.count }, one));
+      const ok = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      if (!ok.length) throw (settled[0] as PromiseRejectedResult).reason;
+      return ok;
     },
   };
 }

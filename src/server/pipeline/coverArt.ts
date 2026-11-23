@@ -123,25 +123,33 @@ export async function generateCoverArt(
   if (!raw.length) throw new HttpError(502, 'The image model returned no pictures — try again');
 
   const made: CoverArt[] = [];
-  for (const [i, buf] of raw.slice(0, req.count).entries()) {
-    report(i, `Preparing cover ${i + 1} of ${raw.length} for print`);
-    const id = crypto.randomUUID();
-    const png = await sharp(buf).png().toBuffer();
-    const meta = await sharp(png).metadata();
-    // Centre-crop to square (cover fit) while scaling up to print size.
-    const print = await sharp(png)
-      .resize({ width: px, height: px, kernel: 'lanczos3', fit: 'cover' })
-      .sharpen()
-      .jpeg({ quality: JPEG_QUALITY })
-      .toBuffer();
-    await fs.writeFile(projectPath(projectId, 'art', `${id}.png`), png);
-    await fs.writeFile(projectPath(projectId, 'art', `${id}@print.jpg`), print);
-    made.push({
-      id, mode: req.mode, prompt: req.prompt, style: req.style, provider: choice.provider, model: choice.model,
-      sourcePhotoId: req.mode === 'fromPhoto' ? req.sourcePhotoId : null,
-      file: `art/${id}.png`, upscaledFile: `art/${id}@print.jpg`,
-      width: meta.width ?? 0, height: meta.height ?? 0, createdAt: new Date().toISOString(),
-    });
+  const written: string[] = [];
+  try {
+    for (const [i, buf] of raw.slice(0, req.count).entries()) {
+      report(i, `Preparing cover ${i + 1} of ${raw.length} for print`);
+      const id = crypto.randomUUID();
+      const png = await sharp(buf).png().toBuffer();
+      const meta = await sharp(png).metadata();
+      // Centre-crop to square (cover fit) while scaling up to print size.
+      const print = await sharp(png)
+        .resize({ width: px, height: px, kernel: 'lanczos3', fit: 'cover' })
+        .sharpen()
+        .jpeg({ quality: JPEG_QUALITY })
+        .toBuffer();
+      written.push(projectPath(projectId, 'art', `${id}.png`), projectPath(projectId, 'art', `${id}@print.jpg`));
+      await fs.writeFile(projectPath(projectId, 'art', `${id}.png`), png);
+      await fs.writeFile(projectPath(projectId, 'art', `${id}@print.jpg`), print);
+      made.push({
+        id, mode: req.mode, prompt: req.prompt, style: req.style, provider: choice.provider, model: choice.model,
+        sourcePhotoId: req.mode === 'fromPhoto' ? req.sourcePhotoId : null,
+        file: `art/${id}.png`, upscaledFile: `art/${id}@print.jpg`,
+        width: meta.width ?? 0, height: meta.height ?? 0, createdAt: new Date().toISOString(),
+      });
+    }
+  } catch (e) {
+    // All or nothing: remove files from this run so no orphans are left behind.
+    await Promise.all(written.map((f) => fs.rm(f, { force: true })));
+    throw e;
   }
 
   // Reload under the lock and merge only what we own, so concurrent editor saves are never overwritten.

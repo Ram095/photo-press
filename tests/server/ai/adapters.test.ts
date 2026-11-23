@@ -119,6 +119,14 @@ describe('image adapters', () => {
     expect(p.config).toMatchObject({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1' }, httpOptions: { timeout: 300_000 } });
     expect(p.contents[0].parts).toEqual([{ inlineData: { mimeType: 'image/jpeg', data: Buffer.from('SRC').toString('base64') } }, { text: 'P' }]);
   });
+  it('gemini returns the successful images when some calls fail, and throws only if all fail', async () => {
+    const ok = reply(png.toString('base64'));
+    const generateContent = vi.fn().mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('blocked')).mockResolvedValueOnce(ok);
+    const a = createGeminiAdapter({ models: { generateContent } } as never);
+    expect(await a.images!('m', { prompt: 'P', count: 3, size: '1024x1024' })).toEqual([png, png]);
+    const failing = createGeminiAdapter({ models: { generateContent: vi.fn().mockRejectedValue(new Error('blocked')) } } as never);
+    await expect(failing.images!('m', { prompt: 'P', count: 2, size: '1024x1024' })).rejects.toThrow('blocked');
+  });
   it('gemini without a source sends only the prompt, and a reply with no image throws', async () => {
     const generateContent = vi.fn().mockResolvedValue(reply());
     const a = createGeminiAdapter({ models: { generateContent } } as never);

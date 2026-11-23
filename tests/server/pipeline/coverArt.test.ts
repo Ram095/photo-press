@@ -205,3 +205,39 @@ describe('PUT keeps server-made artwork', () => {
     expect(book.coverArts).toHaveLength(2);
   });
 });
+
+describe('fix round 1', () => {
+  it('a stale PUT after generation keeps the generated provenance.art', async () => {
+    const { id } = await project();
+    const stale = await projects.loadBook(id);
+    await art.generateCoverArt(id, req({ count: 2 }), FAKE_IMG);
+    const generated = (await projects.loadBook(id)).provenance.art;
+    expect(generated).toBeDefined();
+    await request(app).put(`/api/projects/${id}`).send({ ...stale, name: 'Edited' }).expect(200);
+    expect((await projects.loadBook(id)).provenance.art).toEqual(generated);
+  });
+
+  it('a corrupt image in the batch leaves the book unchanged, the job in error and no orphan art files', async () => {
+    const { id } = await project();
+    const good = await PNG();
+    registry.registerAdapter({ name: 'openai', text: async () => '', images: async () => [good, Buffer.from('not an image')] });
+    const book = await projects.loadBook(id);
+    await projects.saveBook({ ...book, models: { ...book.models, art: { provider: 'openai', model: 'gpt-image-1' } } });
+    const saved = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test';
+    try {
+      await request(app).post(`/api/projects/${id}/art`).send(req({ count: 2 })).expect(202);
+      let j;
+      for (let i = 0; i < 100; i++) {
+        j = (await request(app).get(`/api/projects/${id}/job?kind=art`)).body;
+        if (j?.phase === 'error' || j?.phase === 'done') break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(j.phase).toBe('error');
+    } finally { saved === undefined ? delete process.env.OPENAI_API_KEY : (process.env.OPENAI_API_KEY = saved); }
+    const after = await projects.loadBook(id);
+    expect(after.coverArts).toEqual([]);
+    expect(after.provenance.art).toBeUndefined();
+    expect(await fs.readdir(projects.projectPath(id, 'art'))).toEqual([]);
+  }, 30_000);
+});

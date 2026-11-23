@@ -64,7 +64,11 @@ export function createApp(): express.Express {
       const onDisk = await loadBook(req.params.id).catch(() => null);
       const have = new Set(parsed.data.coverArts.map((a) => a.id));
       const kept = onDisk ? onDisk.coverArts.filter((a) => !have.has(a.id)) : [];
-      await saveBook(kept.length ? { ...parsed.data, coverArts: [...parsed.data.coverArts, ...kept] } : parsed.data);
+      const next = { ...parsed.data, coverArts: [...parsed.data.coverArts, ...kept] };
+      // Keep whichever art provenance is newer, so a stale editor copy can't roll it back.
+      const disk = onDisk?.provenance.art;
+      if (disk && (!next.provenance.art || disk.at > next.provenance.art.at)) next.provenance = { ...next.provenance, art: disk };
+      await saveBook(next);
     });
     res.json({ ok: true });
   });

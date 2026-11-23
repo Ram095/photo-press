@@ -62,3 +62,6 @@ export function effectiveDpi(
 export function spineTextVisible(spineMm: number): boolean {
   return spineMm >= 6;
 }
+
+/** Photos below this effective DPI look soft in print. */
+export const LOW_DPI = 200;

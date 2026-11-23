@@ -18,10 +18,11 @@ export function loadModels(): Record<ProviderName, ModelConfig[]> {
     const file = JSON.parse(fs.readFileSync(MODELS_PATH, 'utf8')) as Partial<Record<ProviderName, ModelConfig[]>>;
     const all = (): ModelConfig[] => [];
     cache = { claude: all(), gemini: all(), openai: all(), deepseek: all(), ...file, fake: [] };
-    cache.fake = [{
-      id: 'fake-1', label: 'Fake model',
-      capabilities: { vision: true, structured: true, imageGen: true, imageEdit: true }, cost: {},
-    }];
+    // Split by job so each text/art job's capability filter still matches the fake provider.
+    cache.fake = [
+      { id: 'fake-1', label: 'Fake text model', capabilities: { vision: true, structured: true, imageGen: false, imageEdit: false }, cost: {} },
+      { id: 'fake-image-1', label: 'Fake image model', capabilities: { vision: false, structured: false, imageGen: true, imageEdit: true }, cost: {} },
+    ];
   }
   return cache;
 }

@@ -31,6 +31,36 @@ function pairIndices(pages: Page[], i: number): number[] {
   return [i];
 }
 
+/**
+ * Keeps every panorama pair's left half on an odd 0-based index (a left-hand page). A misaligned pair is
+ * fixed by moving the single page just after it to just before it, or failing that the single page just
+ * before it to just after it. Repeats until stable. Mutates and returns `pages`.
+ */
+function normalizePanoramas(pages: Page[]): Page[] {
+  const single = (p: Page | undefined): p is Page => !!p && p.layout !== 'panorama';
+  for (let guard = 0; guard < pages.length * pages.length + 1; guard++) {
+    let changed = false;
+    for (let i = 0; i + 1 < pages.length; i += 2) {
+      // A left half at an even index is misaligned.
+      if (pages[i].layout !== 'panorama' || !isContinuation(pages[i + 1])) continue;
+      if (single(pages[i + 2])) {
+        const [moved] = pages.splice(i + 2, 1);
+        pages.splice(i, 0, moved);
+        changed = true;
+        break;
+      }
+      if (i > 0 && single(pages[i - 1])) {
+        const [moved] = pages.splice(i - 1, 1);
+        pages.splice(i + 1, 0, moved);
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) break;
+  }
+  return pages;
+}
+
 function pushUnused(b: Book, ...ids: (PhotoId | null)[]): void {
   for (const id of ids) if (id !== null && !b.unused.includes(id)) b.unused.push(id);
 }
@@ -136,6 +166,7 @@ export function setLayout(b: Book, pageId: PageId, layoutId: LayoutId): Book {
     partner.text = { continuation: 'true' };
     partner.userEdited = true;
   }
+  normalizePanoramas(n.pages);
   return n;
 }
 
@@ -164,6 +195,7 @@ export function movePage(b: Book, fromIndex: number, toIndex: number): Book {
     at += 1; // never land between the halves of a panorama
   }
   n.pages.splice(at, 0, ...moved);
+  normalizePanoramas(n.pages);
   return n;
 }
 
@@ -176,6 +208,7 @@ export function insertPages(b: Book, atIndex: number, pages: Page[]): Book {
   const added = structuredClone(pages);
   added.forEach((p) => { p.userEdited = true; });
   n.pages.splice(atIndex, 0, ...added);
+  normalizePanoramas(n.pages);
   return n;
 }
 
@@ -195,6 +228,7 @@ export function deletePageSpread(b: Book, pageId: PageId): Book {
   const removed = n.pages.filter((_, j) => doomed.includes(j));
   n.pages = n.pages.filter((_, j) => !doomed.includes(j));
   pushUnused(n, ...removed.flatMap(pagePhotos));
+  normalizePanoramas(n.pages);
   return n;
 }
 
@@ -205,7 +239,8 @@ export function giveOwnPage(b: Book, photoId: PhotoId, afterPageId: PageId): Boo
 
   // Take the photo from wherever it is now.
   n.unused = n.unused.filter((u) => u !== photoId);
-  for (const p of n.pages) for (const s of p.slots) if (s.photoId === photoId) s.photoId = null;
+  const vacated: Slot[] = [];
+  for (const p of n.pages) for (const s of p.slots) if (s.photoId === photoId) { s.photoId = null; vacated.push(s); }
 
   const facingPhoto = n.unused.find((u) => u !== photoId) ?? null;
   const own: Page = {
@@ -224,9 +259,16 @@ export function giveOwnPage(b: Book, photoId: PhotoId, afterPageId: PageId): Boo
       id: crypto.randomUUID(), layout: 'quote', slots: [], text: { quote: '' }, chapterTitle: null, userEdited: true,
     };
   }
-  let at = after + 1;
-  if (isContinuation(n.pages[at])) at += 1; // after the panorama pair, not inside it
+  // A slot the photo left is refilled from what remains unused, so no slot is left empty if avoidable.
+  const refill = n.unused[0];
+  if (vacated.length > 0 && refill !== undefined) {
+    n.unused = n.unused.slice(1);
+    for (const s of vacated) s.photoId = refill;
+  }
+  // After the spread holding `afterPageId` (its right-hand page), so the new pair starts a spread of its own.
+  const at = after % 2 === 0 ? after + 1 : Math.min(after + 2, n.pages.length);
   n.pages.splice(at, 0, own, facing);
+  normalizePanoramas(n.pages);
   return n;
 }
 

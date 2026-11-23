@@ -153,8 +153,8 @@ describe('movePage', () => {
   test('a single page never lands inside a pair', () => {
     const n = movePage(makePanoBook(), 0, 3);
     const i = n.pages.findIndex((p) => p.id === 'pg4');
+    expect(i % 2).toBe(1);
     expect(n.pages[i + 1].id).toBe('pg5');
-    expect(n.pages[i + 2].id).toBe('pg1');
   });
 });
 
@@ -208,26 +208,45 @@ describe('giveOwnPage', () => {
     const b = makeBook({ unused: ['u1', 'u2'] });
     const n = giveOwnPage(b, 'u1', 'pg2');
     expect(n.pages).toHaveLength(22);
-    expect(n.pages[2].layout).toBe('full-bleed');
-    expect(n.pages[2].slots[0].photoId).toBe('u1');
-    expect(n.pages[3].layout).toBe('margin-caption');
-    expect(n.pages[3].slots[0].photoId).toBe('u2');
+    expect(n.pages[3].layout).toBe('full-bleed');
+    expect(n.pages[3].slots[0].photoId).toBe('u1');
+    expect(n.pages[4].layout).toBe('margin-caption');
+    expect(n.pages[4].slots[0].photoId).toBe('u2');
     expect(n.unused).toEqual([]);
-    expect(n.pages[2].id).not.toBe(n.pages[3].id);
-    expect(n.pages[2].userEdited && n.pages[3].userEdited).toBe(true);
+    expect(n.pages[3].id).not.toBe(n.pages[4].id);
+    expect(n.pages[3].userEdited && n.pages[4].userEdited).toBe(true);
     expect(emptySlots(n)).toEqual([]);
+  });
+  test('the new full-bleed page is the left page of its own spread', () => {
+    for (const after of ['pg2', 'pg3']) {
+      const n = giveOwnPage(makeBook({ unused: ['u1'] }), 'u1', after);
+      const id = n.pages.find((p) => p.layout === 'full-bleed')!.id;
+      const sp = spreads(n).find(([l]) => l?.id === id);
+      expect(sp).toBeDefined();
+      expect(sp![1]!.layout).toBe('quote');
+    }
   });
   test('without another unused photo the facing page is an empty quote page', () => {
     const n = giveOwnPage(makeBook({ unused: ['u1'] }), 'u1', 'pg2');
-    expect(n.pages[3].layout).toBe('quote');
-    expect(n.pages[3].slots).toEqual([]);
-    expect(n.pages[3].text.quote).toBe('');
+    expect(n.pages[4].layout).toBe('quote');
+    expect(n.pages[4].slots).toEqual([]);
+    expect(n.pages[4].text.quote).toBe('');
     expect(n.unused).toEqual([]);
   });
-  test('a placed photo is taken from its old slot', () => {
-    const n = giveOwnPage(makeBook(), 'p10-0', 'pg2');
-    expect(n.pages[2].slots[0].photoId).toBe('p10-0');
+  test('a placed photo is taken from its old slot and the slot is refilled from unused', () => {
+    const n = giveOwnPage(makeBook({ unused: ['u1', 'u2'] }), 'p10-0', 'pg2');
+    expect(n.pages[3].slots[0].photoId).toBe('p10-0');
+    expect(n.pages[4].slots[0].photoId).toBe('u1'); // facing page takes the first unused
+    expect(n.pages.find((p) => p.id === 'pg10')!.slots[0].photoId).toBe('u2');
+    expect(n.unused).toEqual([]);
+  });
+  test('the vacated slot stays null when no unused photo is left', () => {
+    const n = giveOwnPage(makeBook({ unused: ['u1'] }), 'p10-0', 'pg2');
+    expect(n.pages[4].slots[0].photoId).toBe('u1');
     expect(n.pages.find((p) => p.id === 'pg10')!.slots[0].photoId).toBeNull();
+    const m = giveOwnPage(makeBook(), 'p10-0', 'pg2');
+    expect(m.pages[4].layout).toBe('quote');
+    expect(m.pages.find((p) => p.id === 'pg10')!.slots[0].photoId).toBeNull();
   });
   test('at 60 pages throws maximum 60', () => {
     expect(() => giveOwnPage(makeBook({ pages: 60, unused: ['u'] }), 'u', 'pg2')).toThrow(/maximum 60/);
@@ -296,5 +315,42 @@ describe('purity', () => {
     const n = setLayout(makeBook(), 'pg1', 'two-portrait');
     n.pages[0].slots[0].crop.zoom = 3;
     expect(n.pages[0].slots[1].crop.zoom).toBe(1);
+  });
+});
+
+describe('panorama alignment', () => {
+  const aligned = (pages: Page[]) =>
+    pages.every((p, i) => !(p.layout === 'panorama' && p.text.continuation !== 'true') ||
+      (i % 2 === 1 && pages[i + 1]?.text.continuation === 'true'));
+  const pairCount = (pages: Page[]) => pages.filter((p) => p.text.continuation === 'true').length;
+
+  test('moving a single page from after a pair to before it keeps the pair aligned', () => {
+    const n = movePage(makePanoBook(), 6, 1);
+    expect(aligned(n.pages)).toBe(true);
+    expect(pairCount(n.pages)).toBe(1);
+  });
+  test('inserting 2 pages before a pair keeps it aligned', () => {
+    const n = insertPages(makePanoBook(), 1, [makePage(30), makePage(31)]);
+    expect(aligned(n.pages)).toBe(true);
+    const m = insertPages(makePanoBook(), 2, [makePage(30), makePage(31)]);
+    expect(aligned(m.pages)).toBe(true);
+  });
+  test('50 seeded random moves never misalign two panoramas', () => {
+    let seed = 12345;
+    const rnd = (k: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % k;
+    };
+    let b = makePanoBook();
+    b.pages[9] = { ...makePage(9, 'panorama'), text: {} };
+    b.pages[10] = { ...makePage(10, 'panorama'), text: { continuation: 'true' } };
+    b.pages[9].slots = [{ photoId: 'pano2', crop: { focalX: 0.5, focalY: 0.5, zoom: 1 } }];
+    b.pages[10].slots = [{ photoId: 'pano2', crop: { focalX: 0.5, focalY: 0.5, zoom: 1 } }];
+    for (let k = 0; k < 50; k++) {
+      b = movePage(b, rnd(20), rnd(20));
+      expect(b.pages).toHaveLength(20);
+      expect(aligned(b.pages)).toBe(true);
+      expect(pairCount(b.pages)).toBe(2);
+    }
   });
 });

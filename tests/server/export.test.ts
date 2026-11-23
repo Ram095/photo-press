@@ -302,6 +302,19 @@ describe('export options and refusals', { timeout: 180_000 }, () => {
   });
 });
 
+describe('web app serving', () => {
+  it('serves the built app only when WEB_ORIGIN is unset (dev never uses a stale dist/)', async () => {
+    const { createApp } = await import('../../src/server/app');
+    await request(createApp()).get(`/print/${id}/interior`).expect(200).expect('content-type', /html/);
+    process.env.WEB_ORIGIN = 'http://localhost:5999';
+    try {
+      await request(createApp()).get(`/print/${id}/interior`).expect(404);
+    } finally {
+      delete process.env.WEB_ORIGIN;
+    }
+  });
+});
+
 describe('preview photo variant', () => {
   it('serves a 1600 px upright JPEG with EXIF stripped, cached in previews/', async () => {
     const pid = photos[0].id;

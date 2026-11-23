@@ -5,7 +5,8 @@
     "doc": "docs"
   },
   "scripts": {
-    "dev": "concurrently -n server,web \"tsx watch src/server/index.ts\" \"vite\"",
+    "dev": "concurrently -n server,web \"WEB_ORIGIN=http://localhost:${WEB_PORT:-5173} tsx watch src/server/index.ts\" \"vite --port ${WEB_PORT:-5173} --strictPort\"",
+    "start": "npm run build && NODE_ENV=production tsx src/server/index.ts",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build"
   },

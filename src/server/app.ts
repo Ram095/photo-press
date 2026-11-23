@@ -257,10 +257,10 @@ export function createApp(): express.Express {
 
   // ---- export -------------------------------------------------------------
 
-  // With a built web app the server prints from itself; otherwise from the Vite dev server (WEB_ORIGIN).
-  const serveWeb = existsSync(path.join(WEB_DIST, 'index.html'));
-  const printOrigin = (req: Request) =>
-    (process.env.WEB_ORIGIN || !serveWeb ? undefined : `http://127.0.0.1:${req.socket.localPort}`);
+  // WEB_ORIGIN set (`npm run dev`): print from the live Vite app, and never serve a possibly stale dist/.
+  // Unset (`npm start`): serve the built app and print from this server itself.
+  const serveWeb = !process.env.WEB_ORIGIN && existsSync(path.join(WEB_DIST, 'index.html'));
+  const printOrigin = (req: Request) => (serveWeb ? `http://127.0.0.1:${req.socket.localPort}` : undefined);
 
   const ExportBody = z.object({ kind: z.enum(['print', 'preview']) });
 

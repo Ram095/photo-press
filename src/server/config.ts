@@ -8,7 +8,7 @@ export const PORT = Number(process.env.PORT ?? 5174);
 /** The built web app (`npm run build`). When it exists the server serves it, and exports print from the server itself. */
 export const WEB_DIST = path.resolve(process.env.WEB_DIST ?? './dist');
 
-/** Where the export's headless browser finds the web app when the server isn't serving a build (the Vite dev server). */
+/** Where the export's headless browser finds the web app when the server isn't serving a build (`npm run dev` sets it to the Vite origin). */
 export const webOrigin = (): string => (process.env.WEB_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '');
 
 /** API keys are read only on the server, at call time (so tests can toggle env vars), and never leave it. */

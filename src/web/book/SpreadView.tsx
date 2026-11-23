@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Book, Page, PhotoMeta } from '@shared/book';
 import { THEMES } from '@shared/themes';
 import PageView from './PageView';
@@ -13,6 +14,7 @@ export interface SpreadViewProps {
   imageSize?: PhotoSize;
   overlays?: boolean;
   photos?: Record<string, PhotoMeta>;
+  slotOverlay?: (page: Page, slotIndex: number) => ReactNode;
 }
 
 /**

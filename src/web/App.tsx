@@ -1,7 +1,8 @@
-import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Route, Routes, useMatch, useParams } from 'react-router-dom';
 import Home from './routes/Home';
 import Create from './routes/Create';
 import DevSample from './routes/DevSample';
+import Editor from './routes/Editor';
 
 function Placeholder({ title }: { title: string }) {
   const params = useParams();
@@ -15,18 +16,20 @@ function Placeholder({ title }: { title: string }) {
 }
 
 export default function App() {
+  // The editor is a full-window workspace with its own top bar.
+  const inEditor = useMatch('/book/:id') !== null;
   return (
     <>
-      <header className="mx-auto flex max-w-5xl items-baseline justify-between px-6 pt-8">
+      {!inEditor && <header className="mx-auto flex max-w-5xl items-baseline justify-between px-6 pt-8">
         <Link to="/" className="font-display text-2xl font-semibold tracking-tight">
           Keepsake<span className="text-primary">.</span>
         </Link>
         <span className="text-xs uppercase tracking-[0.22em] text-muted-foreground">photobooks, made slowly</span>
-      </header>
+      </header>}
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/new" element={<Create />} />
-        <Route path="/book/:id" element={<Placeholder title="Editor" />} />
+        <Route path="/book/:id" element={<Editor />} />
         <Route path="/print/:id/:kind" element={<Placeholder title="Print" />} />
         {import.meta.env.DEV && <Route path="/dev/sample" element={<DevSample />} />}
         <Route path="*" element={<Placeholder title="Not found" />} />

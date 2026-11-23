@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Book, Page, PhotoMeta } from '@shared/book';
 import { LAYOUTS, type TextField } from '@shared/layouts';
 import { THEMES } from '@shared/themes';
@@ -26,6 +26,8 @@ export interface PageViewProps {
   overlays?: boolean;
   /** Photo metadata by id, for the low-DPI badge (screen mode only). */
   photos?: Record<string, PhotoMeta>;
+  /** Editor-only layer drawn over each slot (crop drag, drop target). Screen mode only; never affects geometry. */
+  slotOverlay?: (page: Page, slotIndex: number) => ReactNode;
 }
 
 /** The ~7% outer margin the layout rects are drawn with. */
@@ -91,7 +93,7 @@ function boxCss(b: Box, mm: Mm): CSSProperties {
 }
 
 export default function PageView({
-  book, page, side, mode, scale, photoUrl, imageSize, overlays = false, photos,
+  book, page, side, mode, scale, photoUrl, imageSize, overlays = false, photos, slotOverlay,
 }: PageViewProps) {
   const mm = mmFn(mode);
   const print = book.print;
@@ -129,6 +131,7 @@ export default function PageView({
         style={{ ...boxCss(box, mm), overflow: layout.spread ? 'visible' : 'hidden', backgroundColor: slot?.photoId ? undefined : emptyTone(screen) }}
       >
         {slot?.photoId && <CroppedPhoto src={photoUrl(slot.photoId, size)} crop={slot.crop} />}
+        {screen && slotOverlay?.(page, i)}
         {dpi !== null && (
           <DpiBadge dpi={dpi} style={{ left: inset(box.left <= 0), bottom: inset(box.top + box.height >= T + 2 * B - 0.001) }} />
         )}

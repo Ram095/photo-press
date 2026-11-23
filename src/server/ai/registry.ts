@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Job, ModelChoice, ProviderName } from '../../shared/book';
 import { keys } from '../config';
+import { createAnthropicAdapter } from './providers/anthropic';
+import { createDeepSeekAdapter } from './providers/deepseek';
 import { fakeAdapter } from './providers/fake';
+import { createGeminiAdapter } from './providers/gemini';
+import { createOpenAIAdapter } from './providers/openai';
 import type { ModelConfig, ProviderAdapter } from './types';
 
 const MODELS_PATH = fileURLToPath(new URL('../../../config/models.json', import.meta.url));
@@ -64,7 +68,14 @@ export function defaultModels(): Record<Job, ModelChoice> {
 
 const adapters: Partial<Record<ProviderName, ProviderAdapter>> = {};
 
-/** Real provider adapters register themselves here (Task 7). */
+const FACTORIES: Partial<Record<ProviderName, () => ProviderAdapter>> = {
+  claude: () => createAnthropicAdapter(),
+  openai: () => createOpenAIAdapter(),
+  gemini: () => createGeminiAdapter(),
+  deepseek: () => createDeepSeekAdapter(),
+};
+
+/** Registers (or replaces) an adapter, e.g. a stub in tests. */
 export function registerAdapter(a: ProviderAdapter): void {
   adapters[a.name] = a;
 }
@@ -74,7 +85,8 @@ export function getAdapter(p: ProviderName): ProviderAdapter {
     if (!fakeEnabled()) throw new Error('The fake provider is only available when AI_FAKE=1');
     return fakeAdapter;
   }
-  const a = adapters[p];
+  // Real adapters are built on first use; each creates its SDK client (and reads its key) at first call.
+  const a = (adapters[p] ??= FACTORIES[p]?.());
   if (!a) throw new Error(`No adapter registered for provider "${p}"`);
   return a;
 }

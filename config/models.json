@@ -1,21 +1,170 @@
 {
   "claude": [
-    { "id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 3, "outPerMTokUsd": 15 } },
-    { "id": "claude-opus-5-5", "label": "Claude Opus 5.5", "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 15, "outPerMTokUsd": 75 } },
-    { "id": "claude-haiku-5-5", "label": "Claude Haiku 5.5", "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 1, "outPerMTokUsd": 5 } }
+    {
+      "id": "claude-sonnet-5-5",
+      "label": "Claude Sonnet 5.5",
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 3,
+        "outPerMTokUsd": 15
+      }
+    },
+    {
+      "id": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 15,
+        "outPerMTokUsd": 75
+      }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "label": "Claude Haiku 5.5",
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 1,
+        "outPerMTokUsd": 5
+      }
+    }
   ],
   "gemini": [
-    { "id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash", "verified": false, "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 0.3, "outPerMTokUsd": 2.5 } },
-    { "id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro", "verified": false, "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 1.25, "outPerMTokUsd": 10 } },
-    { "id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image", "verified": false, "capabilities": { "vision": true, "structured": false, "imageGen": true, "imageEdit": true }, "cost": { "perImageUsd": 0.039 } }
+    {
+      "id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "verified": false,
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 0.3,
+        "outPerMTokUsd": 2.5
+      }
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "label": "Gemini 2.5 Pro",
+      "verified": false,
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 1.25,
+        "outPerMTokUsd": 10
+      }
+    },
+    {
+      "id": "gemini-2.5-flash-image",
+      "label": "Gemini 2.5 Flash Image",
+      "verified": false,
+      "capabilities": {
+        "vision": true,
+        "structured": false,
+        "imageGen": true,
+        "imageEdit": true
+      },
+      "cost": {
+        "perImageUsd": 0.039
+      }
+    }
   ],
   "openai": [
-    { "id": "gpt-5", "label": "GPT-5", "verified": false, "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 1.25, "outPerMTokUsd": 10 } },
-    { "id": "gpt-5-mini", "label": "GPT-5 mini", "verified": false, "capabilities": { "vision": true, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 0.25, "outPerMTokUsd": 2 } },
-    { "id": "gpt-image-1", "label": "GPT Image 1", "verified": false, "capabilities": { "vision": false, "structured": false, "imageGen": true, "imageEdit": true }, "cost": { "perImageUsd": 0.042 } }
+    {
+      "id": "gpt-5",
+      "label": "GPT-5",
+      "verified": false,
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 1.25,
+        "outPerMTokUsd": 10
+      }
+    },
+    {
+      "id": "gpt-5-mini",
+      "label": "GPT-5 mini",
+      "verified": false,
+      "capabilities": {
+        "vision": true,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 0.25,
+        "outPerMTokUsd": 2
+      }
+    },
+    {
+      "id": "gpt-image-1",
+      "label": "GPT Image 1",
+      "verified": false,
+      "capabilities": {
+        "vision": false,
+        "structured": false,
+        "imageGen": true,
+        "imageEdit": true
+      },
+      "cost": {
+        "perImageUsd": 0.042
+      }
+    }
   ],
   "deepseek": [
-    { "id": "deepseek-chat", "label": "DeepSeek Chat (text only)", "verified": false, "capabilities": { "vision": false, "structured": true, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 0.27, "outPerMTokUsd": 1.1 } },
-    { "id": "deepseek-reasoner", "label": "DeepSeek Reasoner (text only)", "verified": false, "capabilities": { "vision": false, "structured": false, "imageGen": false, "imageEdit": false }, "cost": { "inPerMTokUsd": 0.55, "outPerMTokUsd": 2.19 } }
+    {
+      "id": "deepseek-flash",
+      "label": "DeepSeek Flash (text only until image input is smoke-tested)",
+      "verified": false,
+      "capabilities": {
+        "vision": false,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 0.3,
+        "outPerMTokUsd": 1.2
+      }
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "label": "DeepSeek V4 Pro (text only)",
+      "verified": false,
+      "capabilities": {
+        "vision": false,
+        "structured": true,
+        "imageGen": false,
+        "imageEdit": false
+      },
+      "cost": {
+        "inPerMTokUsd": 1.32,
+        "outPerMTokUsd": 3.96
+      }
+    }
   ]
 }

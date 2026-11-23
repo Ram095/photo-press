@@ -1,0 +1,34 @@
+import { Link, Route, Routes, useParams } from 'react-router-dom';
+import Home from './routes/Home';
+import Create from './routes/Create';
+
+function Placeholder({ title }: { title: string }) {
+  const params = useParams();
+  return (
+    <main className="mx-auto max-w-3xl px-6 py-24 text-center">
+      <h1 className="text-3xl">{title}</h1>
+      <p className="mt-3 text-muted-foreground">Coming soon{params.id ? ` (book ${params.id.slice(0, 8)})` : ''}.</p>
+      <Link to="/" className="mt-6 inline-block text-primary underline underline-offset-4">Back to your books</Link>
+    </main>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+      <header className="mx-auto flex max-w-5xl items-baseline justify-between px-6 pt-8">
+        <Link to="/" className="font-display text-2xl font-semibold tracking-tight">
+          Keepsake<span className="text-primary">.</span>
+        </Link>
+        <span className="text-xs uppercase tracking-[0.22em] text-muted-foreground">photobooks, made slowly</span>
+      </header>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/new" element={<Create />} />
+        <Route path="/book/:id" element={<Placeholder title="Editor" />} />
+        <Route path="/print/:id/:kind" element={<Placeholder title="Print" />} />
+        <Route path="*" element={<Placeholder title="Not found" />} />
+      </Routes>
+    </>
+  );
+}

@@ -1,0 +1,64 @@
+import type { Book, Job, PhotoMeta } from '@shared/book';
+import type { JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const createProject = (name: string, note: string) => request<Book>('/api/projects', json('POST', { name, note }));
+export const listProjects = () => request<ProjectSummary[]>('/api/projects');
+export const getBook = (id: string) => request<Book>(`/api/projects/${id}`);
+export const putBook = (book: Book) => request<{ ok: true }>(`/api/projects/${book.id}`, json('PUT', book));
+export const listPhotos = (id: string) => request<PhotoMeta[]>(`/api/projects/${id}/photos`);
+export const thumbUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/thumb`;
+export const originalUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/original`;
+
+export const UPLOAD_CHUNK = 10;
+
+/** Uploads in chunks of 10 so progress is visible; onProgress gets (filesSent, total). */
+export async function uploadPhotos(
+  id: string,
+  files: File[],
+  onProgress?: (sent: number, total: number) => void,
+): Promise<{ photos: PhotoMeta[]; skipped: SkippedFile[] }> {
+  const photos: PhotoMeta[] = [];
+  const skipped: SkippedFile[] = [];
+  for (let i = 0; i < files.length; i += UPLOAD_CHUNK) {
+    const chunk = files.slice(i, i + UPLOAD_CHUNK);
+    const form = new FormData();
+    for (const f of chunk) form.append('photos', f);
+    const r = await request<{ photos: PhotoMeta[]; skipped: SkippedFile[] }>(`/api/projects/${id}/photos`, { method: 'POST', body: form });
+    photos.push(...r.photos);
+    skipped.push(...r.skipped);
+    onProgress?.(Math.min(i + UPLOAD_CHUNK, files.length), files.length);
+  }
+  return { photos, skipped };
+}
+
+export const getProviders = () => request<ProvidersResponse>('/api/providers');
+export const startBuild = (id: string, adjust: number, models: Partial<Models>) =>
+  request<JobProgress>(`/api/projects/${id}/build`, json('POST', { adjust, models }));
+export const getJob = (id: string) => request<JobProgress | null>(`/api/projects/${id}/job`);
+export const estimate = (id: string, job: 'understand' | 'plan', provider: string, model: string) =>
+  request<{ usd: number }>(`/api/projects/${id}/estimate?${new URLSearchParams({ job, provider, model })}`);
+export const redoPage = (id: string, pageId: string, force = false) =>
+  request<Book>(`/api/projects/${id}/pages/${pageId}/redo`, json('POST', { force }));
+export const suggestTitles = (id: string) => request<{ suggestions: { title: string; subtitle: string }[] }>(`/api/projects/${id}/titles`, json('POST', {}));
+export type { Job };

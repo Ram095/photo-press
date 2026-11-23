@@ -1,0 +1,18 @@
+/* Every BUNDLED_FONTS family plus the non-Latin and emoji fallbacks, served locally via @fontsource. */
+@import '@fontsource/bebas-neue/400.css';
+@import '@fontsource/caveat/400.css';
+@import '@fontsource/cormorant-garamond/400.css';
+@import '@fontsource/dm-serif-display/400.css';
+@import '@fontsource/fraunces/400.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter-tight/400.css';
+@import '@fontsource/libre-baskerville/400.css';
+@import '@fontsource/newsreader/400.css';
+@import '@fontsource/nunito/400.css';
+@import '@fontsource/playfair-display/400.css';
+@import '@fontsource/syne/400.css';
+@import '@fontsource/work-sans/400.css';
+@import '@fontsource/noto-sans-devanagari/400.css';
+@import '@fontsource/noto-color-emoji/400.css';
+@import '@fontsource/fraunces/600.css';
+@import '@fontsource/work-sans/600.css';

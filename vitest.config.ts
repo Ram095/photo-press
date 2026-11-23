@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
-const alias = { '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)) };
+const alias = { '@': fileURLToPath(new URL('./src/web', import.meta.url)), '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)) };
 
 export default defineConfig({
   test: {
@@ -12,7 +12,7 @@ export default defineConfig({
       },
       {
         resolve: { alias },
-        test: { name: 'web', environment: 'jsdom', include: ['tests/web/**/*.test.{ts,tsx}'] },
+        test: { name: 'web', environment: 'jsdom', setupFiles: ['tests/web/setup.ts'], css: false, include: ['tests/web/**/*.test.{ts,tsx}'] },
       },
     ],
   },

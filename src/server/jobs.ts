@@ -1,12 +1,6 @@
-export type JobKind = 'build' | 'art';
-export interface JobProgress {
-  kind: JobKind;
-  phase: 'dedupe' | 'analyze' | 'plan' | 'art' | 'done' | 'error';
-  done: number;
-  total: number;
-  message: string;
-  error?: string;
-}
+import type { JobKind, JobProgress } from '../shared/api';
+
+export type { JobKind, JobProgress };
 
 // In memory only: progress is lost on restart, which is fine for a local single-user app.
 const jobs = new Map<string, JobProgress>();

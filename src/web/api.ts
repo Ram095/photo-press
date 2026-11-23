@@ -3,7 +3,8 @@ import type { PhotoSize } from './book/units';
 import type { JobKind, JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** The full JSON error body (some errors carry extra fields, e.g. the export's `pages`). */
+  constructor(public status: number, message: string, public body: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -12,7 +13,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`);
+    throw new ApiError(res.status, body.error ?? `Request failed (${res.status})`, body);
   }
   return (await res.json()) as T;
 }
@@ -31,9 +32,12 @@ export const listPhotos = (id: string) => request<PhotoMeta[]>(`/api/projects/${
 export const thumbUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/thumb`;
 export const originalUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/original`;
 
-/** `preview` (1600px) arrives with the preview export; until then it falls back to the thumbnail. */
+export const previewPhotoUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/preview`;
+
+/** thumb: 1024 px; preview: 1600 px, upright (made on first request, for the preview PDF); original: as uploaded. */
 export function photoUrl(id: string, photoId: string, size: PhotoSize): string {
-  return size === 'original' ? originalUrl(id, photoId) : thumbUrl(id, photoId);
+  if (size === 'original') return originalUrl(id, photoId);
+  return size === 'preview' ? previewPhotoUrl(id, photoId) : thumbUrl(id, photoId);
 }
 /** A `photoUrl` bound to one project, in the shape PageView/CoverView take. */
 export const photoUrlFor = (id: string) => (photoId: string, size: PhotoSize) => photoUrl(id, photoId, size);
@@ -92,3 +96,9 @@ export const artUrlFor = (id: string) => (artId: string, size: ArtSize) => artUr
 
 export const getPrintPresets = () => request<PrintSettings[]>('/api/print-presets');
 export const putPrintPresets = (presets: PrintSettings[]) => request<PrintSettings[]>('/api/print-presets', json('PUT', presets));
+
+export type ExportKind = 'print' | 'preview';
+export interface ExportResult { stamp: string; files: string[] }
+export const exportBook = (id: string, kind: ExportKind) => request<ExportResult>(`/api/projects/${id}/export`, json('POST', { kind }));
+export const exportFileUrl = (id: string, stamp: string, file: string) => `/api/projects/${id}/exports/${stamp}/${file}`;
+export const revealExport = (id: string, stamp: string) => request<{ ok: true }>(`/api/projects/${id}/exports/${stamp}/reveal`, json('POST', {}));

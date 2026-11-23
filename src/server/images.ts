@@ -108,3 +108,28 @@ export async function findOriginal(projectId: string, photoId: string): Promise<
   const hit = (await fs.readdir(dir).catch(() => [] as string[])).find((f) => path.parse(f).name === photoId);
   return hit ? path.join(dir, hit) : null;
 }
+
+const PREVIEW_EDGE = 1600;
+
+/**
+ * The 1600 px preview variant (for the preview PDF), made on first request and cached at previews/<id>.jpg.
+ * Rotated upright first, and written without metadata so no orientation tag can turn it a second time.
+ */
+export async function previewVariant(projectId: string, photoId: string): Promise<string | null> {
+  const file = projectPath(projectId, 'previews', `${photoId}.jpg`);
+  try {
+    await fs.access(file);
+    return file;
+  } catch { /* not made yet */ }
+  const original = await findOriginal(projectId, photoId);
+  if (!original) return null;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${crypto.randomUUID()}.tmp`;
+  await sharp(original)
+    .rotate()
+    .resize(PREVIEW_EDGE, PREVIEW_EDGE, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toFile(tmp);
+  await fs.rename(tmp, file);
+  return file;
+}

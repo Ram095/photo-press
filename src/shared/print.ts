@@ -75,5 +75,8 @@ export function spineTextVisible(spineMm: number): boolean {
   return spineMm >= 6;
 }
 
+/** Extra paper round each exported page when crop marks are on; the marks sit in it, clear of the bleed. */
+export const CROP_MARGIN_MM = 10;
+
 /** Photos below this effective DPI look soft in print. */
 export const LOW_DPI = 200;

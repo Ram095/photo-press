@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Link, useMatch, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BookOpen, ChevronLeft, LayoutGrid, ChevronRight, Download, Loader2, Redo2, Ruler, Settings, Undo2 } from 'lucide-react';
+import { BookOpen, ChevronLeft, LayoutGrid, ChevronRight, Download, Eye, Loader2, Redo2, Ruler, Settings, Undo2 } from 'lucide-react';
 import type { Book, Crop, Page, PhotoMeta } from '@shared/book';
 import type { JobProgress } from '@shared/api';
 import {
@@ -9,7 +9,7 @@ import {
 } from '@shared/bookOps';
 import { THEMES, THEME_IDS, type ThemeId } from '@shared/themes';
 import { LAYOUTS } from '@shared/layouts';
-import { ApiError, getJob, listPhotos, photoUrlFor, redoPage, startBuild, thumbUrl } from '@/api';
+import { ApiError, getJob, listPhotos, photoUrlFor, redoPage, startBuild, thumbUrl, type ExportKind } from '@/api';
 import { useBook, type SaveState } from '@/book/useBook';
 import SpreadView from '@/book/SpreadView';
 import { BuildProgress } from '@/components/BuildProgress';
@@ -26,6 +26,7 @@ import CoverDesigner from '@/cover/CoverDesigner';
 import SettingsPanel, { keepOpenForDirtyField } from '@/settings/SettingsPanel';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { mergeRedo } from '@/editor/mergeRedo';
+import ExportDialog, { useExport } from '@/editor/ExportDialog';
 import type { DragPayload } from '@/editor/dnd';
 
 const CENTER: Crop = { focalX: 0.5, focalY: 0.5, zoom: 1 };
@@ -67,6 +68,8 @@ export default function Editor() {
   const [confirmRedo, setConfirmRedo] = useState<string | null>(null);
   const [guides, setGuides] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const exporter = useExport(id, flush);
+  const navigate = useNavigate();
   // The open page lives in the URL (?page=N, 1-based) so a refresh comes back to the same spread.
   const [params, setParams] = useSearchParams();
   const lastIndex = useRef(Math.max(0, Number(params.get('page') ?? 1) - 1) || 0);
@@ -285,6 +288,21 @@ export default function Editor() {
       guides={guides}
       onGuides={() => setGuides((g) => !g)}
       onSettings={() => setSettingsOpen(true)}
+      exporting={exporter.running}
+      onExport={(k) => void exporter.start(k)}
+    />
+  );
+  const exportDialog = (
+    <ExportDialog
+      bookId={id}
+      kind={exporter.kind}
+      state={exporter.state}
+      onClose={exporter.close}
+      onGoToPage={(n) => {
+        const target = book.pages[n - 1];
+        if (coverView) navigate(`/book/${id}?page=${n}`);
+        else if (target) selectPage(target.id);
+      }}
     />
   );
   const settings = (
@@ -302,6 +320,7 @@ export default function Editor() {
       <Shell>
         {topBar}
         {settings}
+        {exportDialog}
         <CoverDesigner book={book} apply={apply} photos={photos} artPanel={<CoverArtPanel book={book} apply={apply} photos={photos} />} />
       </Shell>
     );
@@ -311,6 +330,7 @@ export default function Editor() {
     <Shell>
       {topBar}
       {settings}
+      {exportDialog}
       <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18.5rem]">
         <div className="flex min-h-0 flex-col border-r border-border/70 bg-background/40">
           <Tray
@@ -478,6 +498,8 @@ interface TopBarProps {
   guides: boolean;
   onGuides: () => void;
   onSettings: () => void;
+  exporting: boolean;
+  onExport: (kind: ExportKind) => void;
 }
 
 function TopBar(p: TopBarProps) {
@@ -528,7 +550,18 @@ function TopBar(p: TopBarProps) {
           <Ruler />
         </Button>}
         <Button variant="ghost" size="icon-sm" aria-label="Settings" title="AI models and print settings" onClick={p.onSettings}><Settings /></Button>
-        <Button size="sm" className="ml-2" disabled title="PDF export is on its way"><Download /> Export</Button>
+        <Button
+          variant="ghost" size="sm" className="ml-1" disabled={p.exporting} title="A lighter PDF of the cover and spreads, to look through or share"
+          onClick={() => p.onExport('preview')}
+        >
+          <Eye /> Export preview PDF
+        </Button>
+        <Button
+          size="sm" className="ml-1" disabled={p.exporting} title="interior.pdf, cover.pdf and print notes for your print shop"
+          onClick={() => p.onExport('print')}
+        >
+          <Download /> Export for print
+        </Button>
       </div>
     </header>
   );

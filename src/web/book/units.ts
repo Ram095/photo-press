@@ -61,15 +61,24 @@ export function textCss(s: TextStyle, mm: Mm): CSSProperties {
     fontKerning: 'normal',
     textRendering: 'optimizeLegibility',
   };
-  if (s.shadow) {
-    css.textShadow = `0 0 ${mm(1.6)} rgba(0,0,0,0.38), 0 ${mm(0.25)} ${mm(0.7)} rgba(0,0,0,0.32)`;
-  }
+  if (s.shadow) css.filter = softShadow(mm, [[0, 1.6, 0.38], [0.25, 0.7, 0.32]]);
   if (s.outline) {
     css.WebkitTextStroke = `${mm(s.outline.widthPt * PT_MM)} ${s.outline.color}`;
     css.paintOrder = 'stroke fill';
   }
   return css;
 }
+
+/**
+ * Soft shadows as `filter: drop-shadow()`, never blurred `text-shadow`/`box-shadow`: Chromium writes those
+ * into the PDF as luminosity soft masks that macOS Preview (Quartz) draws as solid grey boxes whenever
+ * the shadow sits inside a clipped box. drop-shadow comes out right in every viewer.
+ * Each shadow is [y offset mm, blur radius mm, opacity]; the radius converts to drop-shadow's deviation.
+ */
+export function softShadow(mm: Mm, shadows: [number, number, number][]): string {
+  return shadows.map(([y, r, a]) => `drop-shadow(0 ${mm(y)} ${mm(r * BLUR_RADIUS_TO_SIGMA)} rgba(0,0,0,${a}))`).join(' ');
+}
+const BLUR_RADIUS_TO_SIGMA = 0.57735;
 
 /** `#RRGGBB` + opacity -> rgba(). */
 export function withOpacity(hex: string, opacity: number): string {

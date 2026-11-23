@@ -4,7 +4,7 @@ import { THEMES } from '@shared/themes';
 import { coverSheet, spineTextVisible, type Rect } from '@shared/print';
 import CroppedPhoto from './CroppedPhoto';
 import FitText from './FitText';
-import { PT_MM, mmFn, mmVar, sizeFor, textCss, withOpacity, type Mm, type PhotoSize, type RenderMode } from './units';
+import { PT_MM, mmFn, mmVar, sizeFor, softShadow, textCss, withOpacity, type Mm, type PhotoSize, type RenderMode } from './units';
 
 export interface CoverViewProps {
   book: Book;
@@ -188,7 +188,7 @@ export default function CoverView({
   const mat = (thicknessMm: number): CSSProperties => ({
     boxSizing: 'content-box',
     border: `${mm(thicknessMm)} solid ${colors.paper}`,
-    boxShadow: `0 ${mm(0.5)} ${mm(1.8)} rgba(0,0,0,0.22)`,
+    filter: softShadow(mm, [[0.5, 1.8, 0.22]]),
   });
 
   const inset = cover.inset && (() => {

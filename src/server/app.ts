@@ -1,5 +1,8 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import multer from 'multer';
 import { z } from 'zod';
 import { BookSchema, ModelChoiceSchema, ProviderNameSchema, type PhotoMeta } from '../shared/book';
@@ -10,7 +13,9 @@ import { ART_STYLES, assertCanRestyle, generateCoverArt, suggestArtPrompt } from
 import { buildBook, estimateJobUsd } from './pipeline/plan';
 import { applyRedo, redoPage, suggestTitles } from './pipeline/redo';
 import { readPresets, writePresets, PresetsSchema } from './presets';
-import { detectKind, findOriginal, ingestPhoto } from './images';
+import { detectKind, findOriginal, ingestPhoto, previewVariant } from './images';
+import { WEB_DIST } from './config';
+import { EXPORT_FILE_RE, STAMP_RE, exportBook } from './export/render';
 import {
   UUID_RE, createProject, listProjects, loadAnalysis, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
 } from './projects';
@@ -124,6 +129,12 @@ export function createApp(): express.Express {
 
   app.get('/api/projects/:id/photos/:photoId/original', async (req, res) => {
     const file = await findOriginal(req.params.id, req.params.photoId);
+    if (!file) throw new HttpError(404, 'Photo not found');
+    res.sendFile(file);
+  });
+
+  app.get('/api/projects/:id/photos/:photoId/preview', async (req, res) => {
+    const file = await previewVariant(req.params.id, req.params.photoId);
     if (!file) throw new HttpError(404, 'Photo not found');
     res.sendFile(file);
   });
@@ -244,11 +255,61 @@ export function createApp(): express.Express {
     res.sendFile(file);
   });
 
+  // ---- export -------------------------------------------------------------
+
+  // With a built web app the server prints from itself; otherwise from the Vite dev server (WEB_ORIGIN).
+  const serveWeb = existsSync(path.join(WEB_DIST, 'index.html'));
+  const printOrigin = (req: Request) =>
+    (process.env.WEB_ORIGIN || !serveWeb ? undefined : `http://127.0.0.1:${req.socket.localPort}`);
+
+  const ExportBody = z.object({ kind: z.enum(['print', 'preview']) });
+
+  app.post('/api/projects/:id/export', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const body = ExportBody.safeParse(req.body ?? {});
+    if (!body.success) throw new HttpError(400, 'kind must be print or preview');
+    const { stamp, files } = await exportBook(id, body.data.kind, printOrigin(req));
+    res.json({ stamp, files });
+  });
+
+  const exportDir = (id: string, stamp: string) => {
+    if (!STAMP_RE.test(stamp)) throw new HttpError(400, 'Invalid export');
+    return projectPath(id, 'exports', stamp);
+  };
+
+  app.get('/api/projects/:id/exports/:stamp/:file', async (req, res) => {
+    const dir = exportDir(req.params.id, req.params.stamp);
+    if (!EXPORT_FILE_RE.test(req.params.file)) throw new HttpError(400, 'Invalid export file');
+    const file = path.join(dir, req.params.file);
+    await fs.access(file).catch(() => { throw new HttpError(404, 'Export file not found'); });
+    res.download(file);
+  });
+
+  app.post('/api/projects/:id/exports/:stamp/reveal', async (req, res) => {
+    if (process.platform !== 'darwin') throw new HttpError(501, 'Opening the folder is only supported on macOS');
+    const dir = exportDir(req.params.id, req.params.stamp);
+    await fs.access(dir).catch(() => { throw new HttpError(404, 'Export not found'); });
+    // No shell: the path is passed as a single argument.
+    await new Promise<void>((resolve, reject) => execFile('open', [dir], (e) => (e ? reject(e) : resolve())));
+    res.json({ ok: true });
+  });
+
+  if (serveWeb) {
+    app.use(express.static(WEB_DIST, { index: false }));
+    // Client-side routes (/book/..., /print/...) all load the app shell.
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.sendFile(path.join(WEB_DIST, 'index.html'));
+    });
+  }
+
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const status = err instanceof HttpError ? err.status
       : err instanceof multer.MulterError ? (err.code === 'LIMIT_FILE_SIZE' ? 413 : 400)
       : 500;
-    res.status(status).json({ error: err instanceof Error ? err.message : 'Internal error' });
+    const details = err instanceof HttpError ? err.details : undefined;
+    res.status(status).json({ ...details, error: err instanceof Error ? err.message : 'Internal error' });
   });
 
   return app;

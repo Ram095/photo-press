@@ -7,7 +7,7 @@ import { makeBook } from '../helpers/makeBook';
 
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
-  return { ...actual, getBook: vi.fn(), putBook: vi.fn(), listPhotos: vi.fn(), redoPage: vi.fn(), startBuild: vi.fn(), getJob: vi.fn() };
+  return { ...actual, getBook: vi.fn(), putBook: vi.fn(), listPhotos: vi.fn(), redoPage: vi.fn(), startBuild: vi.fn(), getJob: vi.fn(), exportBook: vi.fn(), revealExport: vi.fn() };
 });
 vi.mock('sonner', async () => {
   const actual = await vi.importActual<typeof import('sonner')>('sonner');
@@ -169,5 +169,43 @@ describe('Editor cover designer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await userEvent.click(screen.getByRole('link', { name: /cover/i }));
     expect(within(await screen.findByTestId('cover-canvas')).getByTestId('layer-title')).toHaveTextContent('Test');
+  });
+});
+
+describe('Editor export', () => {
+  it('"Export for print" saves, shows progress, then download links and "Open folder"', async () => {
+    let finish!: (r: api.ExportResult) => void;
+    vi.mocked(api.exportBook).mockReturnValue(new Promise((r) => { finish = r; }));
+    vi.mocked(api.revealExport).mockResolvedValue({ ok: true });
+    const b = bookWith();
+    await renderEditor(b);
+    await userEvent.type(screen.getByLabelText('Caption'), 'Low tide');
+    await userEvent.click(screen.getByRole('button', { name: /export for print/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/rendering/i);
+    expect(screen.getByRole('button', { name: /export preview pdf/i, hidden: true })).toBeDisabled(); // behind the modal
+    await waitFor(() => expect(api.exportBook).toHaveBeenCalledWith(b.id, 'print'));
+    // The pending caption edit was saved before the server rendered the book.
+    const saved = vi.mocked(api.putBook).mock.calls.at(-1)![0];
+    expect(saved.pages[0].text.caption).toBe('Low tide');
+    expect(vi.mocked(api.putBook).mock.invocationCallOrder.at(-1)!).toBeLessThan(vi.mocked(api.exportBook).mock.invocationCallOrder[0]);
+    const stamp = '2026-11-23T10-20-30-123Z';
+    await act(async () => finish({ stamp, files: ['interior.pdf', 'cover.pdf', 'print-notes.txt'] }));
+    const link = within(dialog).getByRole('link', { name: /interior\.pdf/ });
+    expect(link).toHaveAttribute('href', `/api/projects/${b.id}/exports/${stamp}/interior.pdf`);
+    expect(within(dialog).getAllByRole('link')).toHaveLength(3);
+    await userEvent.click(within(dialog).getByRole('button', { name: /open folder/i }));
+    expect(api.revealExport).toHaveBeenCalledWith(b.id, stamp);
+  });
+
+  it('an export refused for empty slots lists the pages and jumps to one', async () => {
+    vi.mocked(api.exportBook).mockRejectedValue(new api.ApiError(400, 'Fill the empty photo slots first: pages 3, 7', { pages: [3, 7] }));
+    await renderEditor(bookWith());
+    await userEvent.click(screen.getByRole('button', { name: /export preview pdf/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('pages 3, 7');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Page 7' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('navigation', { name: 'Spreads' })).toHaveTextContent(/Pages 6–7/);
   });
 });

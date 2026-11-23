@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PhotoMeta } from '../../../src/shared/book';
 import type { ProviderAdapter } from '../../../src/server/ai/types';
 import { useTempProjectsDir } from '../setup';
@@ -34,17 +34,17 @@ const noProgress = () => {};
 
 // Registered under the real provider name 'openai' because getAdapter('fake') returns the built-in fake.
 const stubChoice = { provider: 'openai', model: 'm' } as const;
-function install(opts: { fail?: boolean; mutate?: (a: any) => void } = {}) {
+function install(opts: { fail?: boolean | ((call: number) => boolean); mutate?: (a: any) => void } = {}) {
   const st = { calls: 0, active: 0, maxActive: 0, sent: [] as string[][], users: [] as string[], reqs: [] as any[] };
   registry.registerAdapter({
     name: 'openai',
     async text(_m, req) {
-      st.calls++; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
+      const call = ++st.calls; st.active++; st.maxActive = Math.max(st.maxActive, st.active);
       st.users.push(req.user); st.reqs.push(req);
       st.sent.push((req.images ?? []).map((i) => i.label.replace('photo:', '')));
       await new Promise((r) => setTimeout(r, 15));
       st.active--;
-      if (opts.fail) throw new Error('boom');
+      if (typeof opts.fail === 'function' ? opts.fail(call) : opts.fail) throw new Error('boom');
       const photos = (req.images ?? []).map((i) => ({
         photoId: i.label.replace('photo:', ''), description: 'x', place: null, peopleCount: 1, mood: ['calm'],
         quality: { sharpness: 0.6, exposure: 0.6, composition: 0.6 }, focal: { x: 0.4, y: 0.4 }, heroScore: 0.5, duplicateOf: null,
@@ -90,15 +90,70 @@ describe('analyzePhotos', () => {
     expect(out).toHaveLength(4);
   });
 
-  it('gives default analyses when a batch always fails, and still resolves', async () => {
-    const photos = make(30).map((p, i) => ({ ...p, dhash: BigInt.asUintN(64, BigInt(i + 1) * 0x9e3779b97f4a7c15n).toString(16).padStart(16, '0') }));
+  it('rejects with an AiError naming provider/model when every batch fails', async () => {
+    const photos = make(30);
     await writeThumbs(photos);
     install({ fail: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await expect(analyze.analyzePhotos(projectId, photos, stubChoice, noProgress)).rejects.toMatchObject({
+      name: 'AiError',
+      message: expect.stringContaining('Photo analysis failed for all photos — check your API key and model (openai/m)'),
+    });
+    await expect(analyze.analyzePhotos(projectId, photos, stubChoice, noProgress)).rejects.toThrow('boom');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('keeps defaults for failed batches when only some fail, and reports the count', async () => {
+    const photos = make(30);
+    await writeThumbs(photos);
+    install({ fail: (call) => call === 2 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const events: any[] = [];
     const out = await analyze.analyzePhotos(projectId, photos, stubChoice, (p) => events.push(p));
+    warn.mockRestore();
+    const defaults = out.filter((a) => a.isDefault);
     expect(out).toHaveLength(30);
-    expect(out.every((a) => a.isDefault && a.heroScore === 0.3 && a.description === '')).toBe(true);
+    expect(defaults.length).toBeGreaterThan(0);
+    expect(defaults.every((a) => a.heroScore === 0.3 && a.description === '')).toBe(true);
     expect(events.at(-1).done).toBe(30);
+    expect(events.at(-1).message).toBe(`Analysed 30 photos (${defaults.length} could not be analysed and use defaults)`);
+  });
+
+  it('collapses a keeper that the model marked as a duplicate: local dup points at the final root', async () => {
+    const photos = make(4);
+    photos[3] = { ...photos[3], dhash: photos[0].dhash }; // p3 is a local duplicate of p0 (same size, earlier wins)
+    await writeThumbs(photos);
+    install({ mutate: (ph) => { ph[0].duplicateOf = 'p1'; } });
+    const out = await analyze.analyzePhotos(projectId, photos, stubChoice, noProgress);
+    const by = Object.fromEntries(out.map((a) => [a.photoId, a.duplicateOf]));
+    expect(by).toEqual({ p0: 'p1', p1: null, p2: null, p3: 'p1' });
+  });
+
+  it('breaks a mutual A<->B pair, rooting at the higher heroScore', async () => {
+    const photos = make(3);
+    await writeThumbs(photos);
+    install({ mutate: (ph) => { ph[0].duplicateOf = 'p1'; ph[1].duplicateOf = 'p0'; ph[1].heroScore = 0.9; } });
+    const out = await analyze.analyzePhotos(projectId, photos, stubChoice, noProgress);
+    expect(Object.fromEntries(out.map((a) => [a.photoId, a.duplicateOf]))).toEqual({ p0: 'p1', p1: null, p2: null });
+  });
+
+  it('breaks a mutual pair with equal scores in favour of the earlier input photo', async () => {
+    const photos = make(2);
+    await writeThumbs(photos);
+    install({ mutate: (ph) => { ph[0].duplicateOf = 'p1'; ph[1].duplicateOf = 'p0'; } });
+    const out = await analyze.analyzePhotos(projectId, photos, stubChoice, noProgress);
+    expect(Object.fromEntries(out.map((a) => [a.photoId, a.duplicateOf]))).toEqual({ p0: null, p1: 'p0' });
+  });
+
+  it('breaks a 3-cycle and points the other members at the root', async () => {
+    const photos = make(4);
+    await writeThumbs(photos);
+    install({
+      mutate: (ph) => { ph[0].duplicateOf = 'p1'; ph[1].duplicateOf = 'p2'; ph[2].duplicateOf = 'p0'; ph[2].heroScore = 0.8; ph[3].duplicateOf = 'p1'; },
+    });
+    const out = await analyze.analyzePhotos(projectId, photos, stubChoice, noProgress);
+    expect(Object.fromEntries(out.map((a) => [a.photoId, a.duplicateOf]))).toEqual({ p0: 'p2', p1: 'p2', p2: null, p3: 'p2' });
   });
 
   it('clamps slightly out-of-range numbers, drops bad in-batch duplicateOf, and hides filenames and precise gps', async () => {

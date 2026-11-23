@@ -4,7 +4,7 @@ import {
   PhotoAnalysisSchema, type ModelChoice, type PhotoAnalysis, type PhotoId, type PhotoMeta,
 } from '../../shared/book';
 import { getAdapter } from '../ai/registry';
-import { generateValidated } from '../ai/json';
+import { AiError, generateValidated } from '../ai/json';
 import { SCHEMA_PHOTO_ANALYSIS, type InputImage } from '../ai/types';
 import { hamming } from '../images';
 import type { JobProgress } from '../jobs';
@@ -42,6 +42,48 @@ export function localDedupe(photos: PhotoMeta[]): Map<PhotoId, PhotoId> {
   const out = new Map<PhotoId, PhotoId>();
   for (const g of groups) for (const m of g.members) if (m.id !== g.keeper.id) out.set(m.id, g.keeper.id);
   return out;
+}
+
+/**
+ * Makes every non-null duplicateOf point to a photo whose own duplicateOf is null. A cycle's root is its
+ * highest heroScore member (ties: earlier in `inputOrder`); chains collapse to their final root.
+ */
+export function resolveDuplicates(all: PhotoAnalysis[], inputOrder: PhotoId[]): PhotoAnalysis[] {
+  const byId = new Map(all.map((a) => [a.photoId, { ...a }]));
+  const rank = new Map(inputOrder.map((id, i) => [id, i]));
+  for (const a of byId.values()) {
+    if (a.duplicateOf && (!byId.has(a.duplicateOf) || a.duplicateOf === a.photoId)) a.duplicateOf = null;
+  }
+  // Break cycles: walk each chain; on revisiting a node of the current path, the path tail is a cycle.
+  const settled = new Set<PhotoId>();
+  for (const start of byId.keys()) {
+    const path: PhotoId[] = [];
+    let cur: PhotoId | null = start;
+    while (cur && !settled.has(cur)) {
+      const at = path.indexOf(cur);
+      if (at >= 0) {
+        const cycle = path.slice(at);
+        const root = cycle.reduce((best, id) => {
+          const d = byId.get(id)!.heroScore - byId.get(best)!.heroScore;
+          return d > 0 || (d === 0 && rank.get(id)! < rank.get(best)!) ? id : best;
+        });
+        for (const id of cycle) byId.get(id)!.duplicateOf = id === root ? null : root;
+        break;
+      }
+      path.push(cur);
+      cur = byId.get(cur)!.duplicateOf;
+    }
+    path.forEach((id) => settled.add(id));
+  }
+  const rootOf = (id: PhotoId): PhotoId => {
+    let cur = id;
+    while (byId.get(cur)!.duplicateOf) cur = byId.get(cur)!.duplicateOf!;
+    return cur;
+  };
+  return all.map((a) => {
+    const r = byId.get(a.photoId)!;
+    return r.duplicateOf ? { ...r, duplicateOf: rootOf(r.photoId) } : r;
+  });
 }
 
 const defaultAnalysis = (photoId: string): PhotoAnalysis => ({
@@ -136,13 +178,21 @@ export async function analyzePhotos(
   report('analyze', done, 'Looking at your photos');
 
   let next = 0;
+  let batchIndex = 0;
+  let failedBatches = 0;
+  let lastError = '';
   const worker = async () => {
     while (next < batches.length) {
+      const index = batchIndex++;
       const batch = batches[next++];
       let analyses: PhotoAnalysis[];
       try {
         analyses = await analyzeBatch(projectId, batch, choice);
-      } catch {
+      } catch (e) {
+        const detail = e instanceof AiError && e.lastErrors.length ? `${e.message}: ${e.lastErrors.join('; ')}` : e instanceof Error ? e.message : String(e);
+        console.warn(`Photo analysis batch ${index} failed (${choice.provider}/${choice.model}): ${detail}`);
+        failedBatches++;
+        lastError = detail;
         analyses = [];
       }
       for (const p of batch) {
@@ -154,11 +204,23 @@ export async function analyzePhotos(
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, worker));
 
-  const all = orderPhotos(photos).map((p): PhotoAnalysis => {
+  if (batches.length > 0 && failedBatches === batches.length) {
+    throw new AiError(
+      `Photo analysis failed for all photos — check your API key and model (${choice.provider}/${choice.model}). Last error: ${lastError}`,
+      choice.provider, choice.model, [lastError],
+    );
+  }
+
+  const merged = orderPhotos(photos).map((p): PhotoAnalysis => {
     const keeper = dups.get(p.id);
     if (!keeper) return results.get(p.id)!;
     return { ...results.get(keeper)!, photoId: p.id, duplicateOf: keeper };
   });
+  const all = resolveDuplicates(merged, photos.map((p) => p.id));
+  const defaults = all.filter((a) => a.isDefault).length;
+  report('analyze', total, defaults
+    ? `Analysed ${total} photos (${defaults} could not be analysed and use defaults)`
+    : `Analysed ${total} photos`);
   await withProjectLock(projectId, () => saveAnalysis(projectId, all));
   return all;
 }

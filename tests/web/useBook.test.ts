@@ -141,6 +141,85 @@ describe('useBook', () => {
     fetchSpy.mockRestore();
   });
 
+  const unloadEvent = () => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e;
+  };
+
+  it('asks before leaving when the last save failed, instead of sending a doomed request', async () => {
+    vi.mocked(api.putBook).mockRejectedValue(new Error('down'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    const { result } = await loaded();
+    act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'x')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(result.current.saving).toBe('error');
+    expect(unloadEvent().defaultPrevented).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('asks before leaving when the book is too big for a keepalive request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    const { result } = await loaded();
+    act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'x'.repeat(70_000))); });
+    expect(unloadEvent().defaultPrevented).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('a small dirty book in a healthy state leaves without a prompt and sends one keepalive PUT', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    const { result } = await loaded();
+    act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'late')); });
+    expect(unloadEvent().defaultPrevented).toBe(false);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/projects/book1', expect.objectContaining({ method: 'PUT', keepalive: true }));
+    fetchSpy.mockRestore();
+  });
+
+  it('a clean book leaves without a prompt or a request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    await loaded();
+    expect(unloadEvent().defaultPrevented).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  describe('when the tab is hidden', () => {
+    const hide = () => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    afterEach(() => { delete (document as { visibilityState?: unknown }).visibilityState; });
+
+    it('saves at once without waiting for the debounce', async () => {
+      const { result } = await loaded();
+      act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'away')); });
+      await act(async () => { hide(); await vi.advanceTimersByTimeAsync(0); });
+      expect(api.putBook).toHaveBeenCalledTimes(1);
+      expect(caption(vi.mocked(api.putBook).mock.calls[0][0])).toBe('away');
+      expect(result.current.saving).toBe('saved');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(api.putBook).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start a second PUT while one is in flight; the change rides in the next', async () => {
+      let release!: () => void;
+      vi.mocked(api.putBook).mockImplementationOnce(() => new Promise((r) => { release = () => r({ ok: true }); }));
+      const { result } = await loaded();
+      act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'one')); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      act(() => { result.current.apply((b) => setPageText(b, 'pg1', 'caption', 'two')); });
+      await act(async () => { hide(); await vi.advanceTimersByTimeAsync(0); });
+      expect(api.putBook).toHaveBeenCalledTimes(1);
+      await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
+      expect(api.putBook).toHaveBeenCalledTimes(2);
+      expect(caption(vi.mocked(api.putBook).mock.calls[1][0])).toBe('two');
+    });
+  });
+
   it('ignores a load that finishes after the id changed', async () => {
     const other = { ...makeBook(), id: 'book2', name: 'Other' };
     let slow!: (b: ReturnType<typeof makeBook>) => void;

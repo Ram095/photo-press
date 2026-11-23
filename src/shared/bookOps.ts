@@ -90,8 +90,8 @@ export function setSlotPhoto(b: Book, pageId: PageId, slotIndex: number, photoId
     if (photoId !== null) {
       // Taken from another placed slot: that slot receives the displaced photo.
       outer: for (let pi = 0; pi < n.pages.length; pi++) {
-        if (group.includes(pi)) continue;
         for (let si = 0; si < n.pages[pi].slots.length; si++) {
+          if (group.includes(pi) && si === slotIndex) continue; // the target slot itself (and its panorama mirror)
           if (n.pages[pi].slots[si].photoId === photoId) {
             putPhoto(n, pi, si, old);
             swapped = true;
@@ -240,7 +240,9 @@ export function giveOwnPage(b: Book, photoId: PhotoId, afterPageId: PageId): Boo
   // Take the photo from wherever it is now.
   n.unused = n.unused.filter((u) => u !== photoId);
   const vacated: Slot[] = [];
-  for (const p of n.pages) for (const s of p.slots) if (s.photoId === photoId) { s.photoId = null; vacated.push(s); }
+  for (const p of n.pages) {
+    for (const s of p.slots) if (s.photoId === photoId) { s.photoId = null; vacated.push(s); p.userEdited = true; }
+  }
 
   const facingPhoto = n.unused.find((u) => u !== photoId) ?? null;
   const own: Page = {

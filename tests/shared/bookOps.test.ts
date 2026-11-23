@@ -45,6 +45,12 @@ describe('setSlotPhoto', () => {
     expect(n.pages[0].slots[0].photoId).toBeNull();
     expect(n.unused).toEqual(['p1-0']);
   });
+  test('swapping two slots on the same page exchanges them and leaves unused alone', () => {
+    const n = setSlotPhoto(makeBook({ unused: ['u9'] }), 'pg1', 1, 'p1-0');
+    expect(n.pages[0].slots.map((s) => s.photoId)).toEqual(['p1-1', 'p1-0', 'p1-2', 'p1-3']);
+    expect(n.unused).toEqual(['u9']);
+    expect(n.pages[0].userEdited).toBe(true);
+  });
   test('panorama halves are updated together from either side', () => {
     const b = makePanoBook();
     const n = setSlotPhoto(b, 'pg5', 0, 'u1');
@@ -239,6 +245,13 @@ describe('giveOwnPage', () => {
     expect(n.pages[4].slots[0].photoId).toBe('u1'); // facing page takes the first unused
     expect(n.pages.find((p) => p.id === 'pg10')!.slots[0].photoId).toBe('u2');
     expect(n.unused).toEqual([]);
+  });
+  test('the vacated page is flagged userEdited, both halves for a panorama', () => {
+    const n = giveOwnPage(makeBook({ unused: ['u1', 'u2'] }), 'p10-0', 'pg2');
+    expect(n.pages.find((p) => p.id === 'pg10')!.userEdited).toBe(true);
+    const m = giveOwnPage(makePanoBook(), 'pano', 'pg2');
+    expect(m.pages.find((p) => p.id === 'pg4')!.userEdited).toBe(true);
+    expect(m.pages.find((p) => p.id === 'pg5')!.userEdited).toBe(true);
   });
   test('the vacated slot stays null when no unused photo is left', () => {
     const n = giveOwnPage(makeBook({ unused: ['u1'] }), 'p10-0', 'pg2');

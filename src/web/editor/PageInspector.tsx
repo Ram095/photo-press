@@ -39,7 +39,7 @@ export interface PageInspectorProps {
   onDeleteSpread: () => void;
 }
 
-const Section = ({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) => (
+export const Section = ({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) => (
   <section className={cn('space-y-2.5 border-t border-border/70 px-5 py-4 first:border-t-0', className)}>
     <h3 className="font-sans text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">{title}</h3>
     {children}

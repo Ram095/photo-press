@@ -145,3 +145,29 @@ describe('Editor redo in progress', () => {
     expect(within(stagePage('pg1')).getByTestId('text-caption')).toHaveTextContent('Fresh');
   });
 });
+
+describe('Editor cover designer', () => {
+  it('"Cover" opens the designer on the same book, and edits there are undoable back in the pages view', async () => {
+    const b = bookWith();
+    vi.mocked(api.getBook).mockResolvedValue(b);
+    vi.mocked(api.listPhotos).mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={[`/book/${b.id}`]}>
+        <Routes><Route path="/book/:id/*" element={<Editor />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('editor-stage');
+    await userEvent.click(screen.getByRole('link', { name: /cover/i }));
+    const canvas = await screen.findByTestId('cover-canvas');
+    await userEvent.click(screen.getByRole('button', { name: /^title layer/i }));
+    const text = screen.getByLabelText('Text');
+    await userEvent.clear(text);
+    await userEvent.type(text, 'Shore');
+    expect(within(canvas).getByTestId('layer-title')).toHaveTextContent('Shore');
+    await userEvent.click(screen.getByRole('link', { name: /pages/i }));
+    await screen.findByTestId('editor-stage');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await userEvent.click(screen.getByRole('link', { name: /cover/i }));
+    expect(within(await screen.findByTestId('cover-canvas')).getByTestId('layer-title')).toHaveTextContent('Test');
+  });
+});

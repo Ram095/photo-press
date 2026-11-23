@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useMatch, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BookOpen, ChevronLeft, ChevronRight, Download, Loader2, Redo2, Ruler, Undo2 } from 'lucide-react';
+import { BookOpen, ChevronLeft, LayoutGrid, ChevronRight, Download, Loader2, Redo2, Ruler, Undo2 } from 'lucide-react';
 import type { Book, Crop, Page, PhotoMeta } from '@shared/book';
 import type { JobProgress } from '@shared/api';
 import {
@@ -21,6 +21,7 @@ import PageInspector from '@/editor/PageInspector';
 import PageStrip from '@/editor/PageStrip';
 import SlotLayer from '@/editor/SlotLayer';
 import Tray from '@/editor/Tray';
+import CoverDesigner from '@/cover/CoverDesigner';
 import { mergeRedo } from '@/editor/mergeRedo';
 import type { DragPayload } from '@/editor/dnd';
 
@@ -52,6 +53,8 @@ interface Preview { pageId: string; slotIndex: number; crop: Crop }
 
 export default function Editor() {
   const { id = '' } = useParams();
+  // The cover designer is a full-height view of the same editor (same book state, undo history and autosave).
+  const coverView = useMatch('/book/:id/cover') !== null;
   const { book, error, apply, undo, redo, canUndo, canRedo, saving, replace, flush, reload } = useBook(id);
   const [photos, setPhotos] = useState<Record<string, PhotoMeta>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -170,8 +173,8 @@ export default function Editor() {
 
   // ---- keyboard -------------------------------------------------------------
 
-  const keys = useRef({ undo, redo, goSpread, spreadIndex });
-  keys.current = { undo, redo, goSpread, spreadIndex };
+  const keys = useRef({ undo, redo, goSpread, spreadIndex, coverView });
+  keys.current = { undo, redo, goSpread, spreadIndex, coverView };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -185,7 +188,7 @@ export default function Editor() {
         k.redo();
       } else if (e.key === 'Escape') {
         setTrayPick(null);
-      } else if (!e.metaKey && !e.ctrlKey && !t?.closest('[role="button"], button') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      } else if (!k.coverView && !e.metaKey && !e.ctrlKey && !t?.closest('[role="button"], button') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         k.goSpread(k.spreadIndex + (e.key === 'ArrowLeft' ? -1 : 1));
       }
     };
@@ -259,24 +262,39 @@ export default function Editor() {
     if (root?.dataset.pageId) selectPage(root.dataset.pageId);
   };
 
+  const topBar = (
+    <TopBar
+      book={book}
+      cover={coverView}
+      pageNumber={pageIndex + 1}
+      saving={saving}
+      spreadLabel={spreadLabel}
+      canPrev={spreadIndex > 0}
+      canNext={spreadIndex < allSpreads.length - 1}
+      onPrev={() => goSpread(spreadIndex - 1)}
+      onNext={() => goSpread(spreadIndex + 1)}
+      onTheme={(t) => apply((b) => setTheme(b, t))}
+      canUndo={canUndo}
+      canRedo={canRedo}
+      onUndo={undo}
+      onRedo={redo}
+      guides={guides}
+      onGuides={() => setGuides((g) => !g)}
+    />
+  );
+
+  if (coverView) {
+    return (
+      <Shell>
+        {topBar}
+        <CoverDesigner book={book} apply={apply} photos={photos} />
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
-      <TopBar
-        book={book}
-        saving={saving}
-        spreadLabel={spreadLabel}
-        canPrev={spreadIndex > 0}
-        canNext={spreadIndex < allSpreads.length - 1}
-        onPrev={() => goSpread(spreadIndex - 1)}
-        onNext={() => goSpread(spreadIndex + 1)}
-        onTheme={(t) => apply((b) => setTheme(b, t))}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        onUndo={undo}
-        onRedo={redo}
-        guides={guides}
-        onGuides={() => setGuides((g) => !g)}
-      />
+      {topBar}
       <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18.5rem]">
         <div className="flex min-h-0 flex-col border-r border-border/70 bg-background/40">
           <Tray
@@ -427,6 +445,9 @@ function SaveIndicator({ state }: { state: SaveState }) {
 
 interface TopBarProps {
   book: Book;
+  /** In the cover designer: the page navigation gives way to a way back to the pages. */
+  cover: boolean;
+  pageNumber: number;
   saving: SaveState;
   spreadLabel: string;
   canPrev: boolean;
@@ -459,30 +480,36 @@ function TopBar(p: TopBarProps) {
             {THEME_IDS.map((t) => <SelectItem key={t} value={t}>{THEMES[t].label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button variant="ghost" size="sm" disabled title="The cover designer is on its way">
-          <BookOpen /> Cover
+        <Button asChild variant="ghost" size="sm" className={cn(p.cover && 'bg-accent text-foreground')}>
+          {p.cover
+            ? <Link to={`/book/${p.book.id}?page=${p.pageNumber}`}><LayoutGrid /> Pages</Link>
+            : <Link to={`/book/${p.book.id}/cover?page=${p.pageNumber}`}><BookOpen /> Cover</Link>}
         </Button>
       </div>
 
-      <nav aria-label="Spreads" className="flex items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label="Previous spread" disabled={!p.canPrev} onClick={p.onPrev}><ChevronLeft /></Button>
-        <span className="min-w-36 text-center text-sm tabular-nums">
-          {p.spreadLabel.includes('–') ? 'Pages' : 'Page'} {p.spreadLabel} <span className="text-muted-foreground">of {p.book.pages.length}</span>
-        </span>
-        <Button variant="ghost" size="icon-sm" aria-label="Next spread" disabled={!p.canNext} onClick={p.onNext}><ChevronRight /></Button>
-      </nav>
+      {p.cover ? (
+        <h2 className="text-center text-base font-medium">Cover</h2>
+      ) : (
+        <nav aria-label="Spreads" className="flex items-center gap-1">
+          <Button variant="ghost" size="icon-sm" aria-label="Previous spread" disabled={!p.canPrev} onClick={p.onPrev}><ChevronLeft /></Button>
+          <span className="min-w-36 text-center text-sm tabular-nums">
+            {p.spreadLabel.includes('–') ? 'Pages' : 'Page'} {p.spreadLabel} <span className="text-muted-foreground">of {p.book.pages.length}</span>
+          </span>
+          <Button variant="ghost" size="icon-sm" aria-label="Next spread" disabled={!p.canNext} onClick={p.onNext}><ChevronRight /></Button>
+        </nav>
+      )}
 
       <div className="flex items-center justify-end gap-1">
         <SaveIndicator state={p.saving} />
         <span className="mx-2 h-4 w-px bg-border" aria-hidden />
         <Button variant="ghost" size="icon-sm" aria-label="Undo" title="Undo (⌘Z)" disabled={!p.canUndo} onClick={p.onUndo}><Undo2 /></Button>
         <Button variant="ghost" size="icon-sm" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!p.canRedo} onClick={p.onRedo}><Redo2 /></Button>
-        <Button
+        {!p.cover && <Button
           variant="ghost" size="icon-sm" aria-label="Print guides" aria-pressed={p.guides} title="Show bleed, safe area and gutter"
           onClick={p.onGuides} className={cn(p.guides && 'bg-accent text-foreground')}
         >
           <Ruler />
-        </Button>
+        </Button>}
         <Button size="sm" className="ml-2" disabled title="PDF export is on its way"><Download /> Export</Button>
       </div>
     </header>

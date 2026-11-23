@@ -17,7 +17,7 @@ function Placeholder({ title }: { title: string }) {
 
 export default function App() {
   // The editor is a full-window workspace with its own top bar.
-  const inEditor = useMatch('/book/:id') !== null;
+  const inEditor = useMatch('/book/:id/*') !== null;
   return (
     <>
       {!inEditor && <header className="mx-auto flex max-w-5xl items-baseline justify-between px-6 pt-8">
@@ -29,7 +29,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/new" element={<Create />} />
-        <Route path="/book/:id" element={<Editor />} />
+        {/* One route for pages and cover, so switching keeps the editor's book state and undo history. */}
+        <Route path="/book/:id/*" element={<Editor />} />
         <Route path="/print/:id/:kind" element={<Placeholder title="Print" />} />
         {import.meta.env.DEV && <Route path="/dev/sample" element={<DevSample />} />}
         <Route path="*" element={<Placeholder title="Not found" />} />

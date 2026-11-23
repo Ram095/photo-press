@@ -41,7 +41,14 @@ const COLLAGE: Record<number, Rect[]> = {
     { x: 0, y: 0, w: 0.62, h: 0.48 }, { x: 0.62, y: 0, w: 0.38, h: 0.48 },
     { x: 0, y: 0.48, w: 0.3, h: 0.52 }, { x: 0.3, y: 0.48, w: 0.4, h: 0.52 }, { x: 0.7, y: 0.48, w: 0.3, h: 0.52 },
   ],
+  6: [
+    { x: 0, y: 0, w: 0.38, h: 0.5 }, { x: 0.38, y: 0, w: 0.34, h: 0.5 }, { x: 0.72, y: 0, w: 0.28, h: 0.5 },
+    { x: 0, y: 0.5, w: 0.3, h: 0.5 }, { x: 0.3, y: 0.5, w: 0.36, h: 0.5 }, { x: 0.66, y: 0.5, w: 0.34, h: 0.5 },
+  ],
 };
+
+/** Most photos a collage cover shows. */
+export const COLLAGE_MAX = 6;
 
 /** Cloth and linen as fine CSS weaves, sized in mm so they print at the same scale they show. */
 function texture(kind: 'linen' | 'cloth' | null, mm: Mm): CSSProperties {
@@ -90,6 +97,12 @@ function room(layer: TextLayer, all: TextLayer[], p: Rect, safeMm: number): { mm
   return { mm: Math.max(limit, 4), below: below.length > 0 };
 }
 
+/** Everything about a layer that changes how much room its text takes; FitText refits when it changes. */
+function fitKey(text: string, s: TextLayer['style'], box: string): string {
+  const band = s.band ? 'band' : '';
+  return [text, s.font, s.weight, s.italic, s.letterSpacingEm, s.lineHeight, s.textCase, band, box].join('|');
+}
+
 /** A title in the lower part of its panel sits on the layer below and grows upward towards its `y`. */
 const SITS_ON_BELOW_FROM = 0.45;
 
@@ -117,7 +130,12 @@ export default function CoverView({
     );
     switch (bg.kind) {
       case 'color':
-        return <div style={{ ...abs(0, 0, sheet.w, sheet.h, mm), backgroundColor: bg.color, ...texture(bg.texture, mm) }} />;
+        return (
+          <div
+            className={bg.texture ? `cover-texture-${bg.texture}` : undefined}
+            style={{ ...abs(0, 0, sheet.w, sheet.h, mm), backgroundColor: bg.color, ...texture(bg.texture, mm) }}
+          />
+        );
       case 'photo':
         return [paperBack, (
           <div key="photo" style={{ ...abs(frontArea.x, frontArea.y, frontArea.w, frontArea.h, mm), overflow: 'hidden' }}>
@@ -131,7 +149,7 @@ export default function CoverView({
           </div>
         )];
       case 'collage': {
-        const ids = bg.photoIds.slice(0, 5);
+        const ids = bg.photoIds.slice(0, COLLAGE_MAX);
         const tiles = COLLAGE[ids.length] ?? [];
         const g = COLLAGE_GAP_MM / 2;
         return [paperBack, (
@@ -225,7 +243,7 @@ export default function CoverView({
         testId={`layer-${l.id}`}
         mm={mm}
         sizeMm={s.sizePt * PT_MM}
-        fitKey={`${l.text}|${s.font}|${s.weight}|${s.letterSpacingEm}|${l.w}|${maxH}`}
+        fitKey={fitKey(l.text, s, `${l.w}|${maxH}`)}
         bottom={sits}
         style={{
           position: 'absolute', left: mm(p.x + l.x * p.w), top: mm(p.y + l.y * p.h), width: mm(l.w * p.w),
@@ -251,7 +269,7 @@ export default function CoverView({
           testId="spine-text"
           mm={mm}
           sizeMm={sizeMm}
-          fitKey={`${spineLayer.text}|${s.font}|${spine.w}`}
+          fitKey={fitKey(spineLayer.text, s, String(spine.w))}
           innerStyle={{ height: 'max-content' }}
           style={{
             ...textCss(s, mm), writingMode: 'vertical-rl', height: mm(h), whiteSpace: 'nowrap',

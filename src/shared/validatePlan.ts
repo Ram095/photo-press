@@ -80,7 +80,7 @@ function dpiIn(photo: PhotoMeta, layout: LayoutId, slotIndex: number, print: Pri
 }
 
 /** Would this photo print sharply enough in the layout's checked slot(s)? Only some layouts are checked. */
-function dpiOk(photo: PhotoMeta | undefined, layout: LayoutId, print: PrintSettings): boolean {
+export function dpiOk(photo: PhotoMeta | undefined, layout: LayoutId, print: PrintSettings): boolean {
   if (!photo || !DPI_CHECKED.has(layout)) return true;
   return dpiIn(photo, layout, 0, print) >= LOW_DPI;
 }

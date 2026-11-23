@@ -67,11 +67,19 @@ function textFor(req: TextRequest): unknown {
     case SCHEMA_BOOK_PLAN:
       return plan(photoIdsIn(req.user));
     case SCHEMA_PAGE_REDO: {
-      const ids = photoIdsIn(req.user);
-      return plan(ids.slice(0, 1)).pages[0] ?? { layout: 'hero-caption', photoIds: [], text: {}, chapterTitle: null };
+      // Candidates are listed current-page photos first; a single margin-caption page is always valid.
+      const first = photoIdsIn(req.user)[0];
+      return first
+        ? { layout: 'margin-caption', photoIds: [first], text: {}, chapterTitle: null }
+        : { layout: 'quote', photoIds: [], text: { quote: '' }, chapterTitle: null };
     }
     case SCHEMA_TITLE_SUGGESTIONS:
-      return { titles: [{ title: 'A Fake Journey', subtitle: 'Generated offline' }, { title: 'Roads We Took', subtitle: 'A test book' }] };
+      return {
+        titles: [
+          ['A Fake Journey', 'Generated offline'], ['Roads We Took', 'A test book'], ['Salt and Sunlight', 'Days by the water'],
+          ['The Long Way Round', 'Wandering without a plan'], ['Slow Mornings', 'A week of small moments'],
+        ].map(([title, subtitle]) => ({ title, subtitle })),
+      };
     case SCHEMA_ART_PROMPT:
       return { prompt: 'A soft watercolour travel illustration in warm tones' };
     default:

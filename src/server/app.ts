@@ -5,17 +5,13 @@ import { z } from 'zod';
 import { BookSchema, ModelChoiceSchema, ProviderNameSchema, type PhotoMeta } from '../shared/book';
 import { jobOptions } from './ai/registry';
 import { getJob, startJob } from './jobs';
+import { HttpError } from './httpError';
 import { buildBook, estimateJobUsd } from './pipeline/plan';
+import { applyRedo, redoPage, suggestTitles } from './pipeline/redo';
 import { detectKind, findOriginal, ingestPhoto } from './images';
 import {
-  UUID_RE, createProject, listProjects, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
+  UUID_RE, createProject, listProjects, loadAnalysis, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
 } from './projects';
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 60 * 1024 * 1024 } });
 
@@ -144,6 +140,31 @@ export function createApp(): express.Express {
     const m = typeof model === 'string' && model ? model : saved.model;
     const count = (await loadPhotos(id)).length;
     res.json({ usd: estimateJobUsd(job, count, { provider: p, model: m }) });
+  });
+
+  const loadContext = async (id: string) => ({
+    photos: await loadPhotos(id),
+    analyses: await loadAnalysis(id).catch(() => []),
+  });
+
+  app.post('/api/projects/:id/pages/:pageId/redo', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const force = (req.body ?? {}).force === true;
+    const book = await loadBook(id);
+    const page = await redoPage(book, req.params.pageId, { ...(await loadContext(id)), force }, book.models.plan);
+    res.json(await withProjectLock(id, async () => {
+      const next = applyRedo(await loadBook(id), page, force);
+      await saveBook(next);
+      return next;
+    }));
+  });
+
+  app.post('/api/projects/:id/titles', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const book = await loadBook(id);
+    res.json({ suggestions: await suggestTitles(book, await loadContext(id), book.models.plan) });
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

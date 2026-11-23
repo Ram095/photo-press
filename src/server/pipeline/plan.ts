@@ -30,7 +30,7 @@ const ZOOM_1 = { focalX: 0.5, focalY: 0.5, zoom: 1 };
 
 const { $schema: _omit, ...PLAN_JSON_SCHEMA } = planDraftJsonSchema as Record<string, unknown>;
 
-type DraftPage = PlanDraft['pages'][number];
+export type DraftPage = PlanDraft['pages'][number];
 const pageCount = (d: PlanDraft) => d.pages.reduce((n, p) => n + (p.layout === 'panorama' ? 2 : 1), 0);
 
 export interface PlanInput {
@@ -63,6 +63,20 @@ export function panoramaOk(p: PhotoMeta, a: PhotoAnalysis | undefined, print: Pr
 const orientation = (p: PhotoMeta): PlanPhotoRow['orientation'] =>
   p.width > p.height * 1.1 ? 'L' : p.height > p.width * 1.1 ? 'P' : 'S';
 
+/** Prompt rows for photos; `alias` supplies the short id shown to the model in place of the stored one. */
+export function photoRows(
+  photos: PhotoMeta[], analyses: Map<PhotoId, PhotoAnalysis>, print: PrintSettings, alias: (p: PhotoMeta) => string,
+): PlanPhotoRow[] {
+  return photos.map((p) => {
+    const a = analyses.get(p.id);
+    return {
+      id: alias(p), takenAt: p.takenAt, gps: p.gps, place: a?.place ?? null, description: a?.description ?? '',
+      mood: a?.mood ?? [], heroScore: a?.heroScore ?? 0, orientation: orientation(p),
+      lowRes: isLowRes(p, print), panorama: panoramaOk(p, a, print),
+    };
+  });
+}
+
 /** "5 March 2024", "5–9 March 2024", "28 February – 3 March 2024", "30 December 2023 – 2 January 2024", or null. */
 export function datelineFor(photos: PhotoMeta[]): string | null {
   const times = photos.map((p) => (p.takenAt ? Date.parse(p.takenAt) : NaN)).filter((t) => Number.isFinite(t));
@@ -82,18 +96,18 @@ export function datelineFor(photos: PhotoMeta[]): string | null {
 // Text hygiene
 // ---------------------------------------------------------------------------
 
-const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
-const CLICHE = /making memories|memories made|good times|wanderlust|adventure awaits|best life|unforgettable|squad goals/i;
-const tidyText = (s: string) => s.replace(EMOJI, '').replace(/\s+/g, ' ').trim();
+export const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
+export const CLICHE = /making memories|memories made|good times|wanderlust|adventure awaits|best life|unforgettable|squad goals/i;
+export const tidyText = (s: string) => s.replace(EMOJI, '').replace(/\s+/g, ' ').trim();
 
 /** Emoji out; a cliché line is dropped rather than half-kept. */
-function cleanLine(s: string): string {
+export function cleanLine(s: string): string {
   const t = tidyText(s);
   return CLICHE.test(t) ? '' : t;
 }
 
 /** Keeps only the text fields the page's layout can show, cleaned. */
-function cleanPageText(p: DraftPage): DraftPage {
+export function cleanPageText(p: DraftPage): DraftPage {
   const fields: string[] = LAYOUTS[p.layout].textFields;
   const text: Record<string, string> = {};
   for (const [k, v] of Object.entries(p.text)) {
@@ -173,14 +187,7 @@ export async function planBook(input: PlanInput, choice: ModelChoice): Promise<P
   for (const p of input.photos) { const a = byReal.get(p.id); if (a) byAlias.set(toAlias.get(p.id)!, a); }
   const ctx: PlanContext = { photos: aliased, target: input.target, print: input.print, minPages: input.minPages };
 
-  const rows: PlanPhotoRow[] = input.photos.map((p) => {
-    const a = byReal.get(p.id);
-    return {
-      id: toAlias.get(p.id)!, takenAt: p.takenAt, gps: p.gps, place: a?.place ?? null, description: a?.description ?? '',
-      mood: a?.mood ?? [], heroScore: a?.heroScore ?? 0, orientation: orientation(p),
-      lowRes: isLowRes(p, input.print), panorama: panoramaOk(p, a, input.print),
-    };
-  });
+  const rows = photoRows(input.photos, byReal, input.print, (p) => toAlias.get(p.id)!);
   const panoramas = new Set(rows.filter((r) => r.panorama).map((r) => r.id));
   const dateline = datelineFor(input.photos);
 

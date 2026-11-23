@@ -61,17 +61,34 @@ const COVER_USE: Record<CoverTemplateId, string> = {
 };
 
 const prefs = (l: LayoutId) => LAYOUTS[l].slots.map((s) => s.prefer).join(', ');
-const LAYOUT_CATALOGUE = LAYOUT_IDS.map((id) => {
+const CATALOGUE_LINES = LAYOUT_IDS.map((id): [LayoutId, string] => {
   const l = LAYOUTS[id];
   const n = l.slots.length;
   const photos = n === 0 ? 'no photos' : `${n} photo${n === 1 ? '' : 's'} [${prefs(id)}]`;
   const flags = [l.spread ? 'spread, counts as 2 pages' : '', l.fullPage ? 'full page' : ''].filter(Boolean);
   const text = l.textFields.length ? `text: ${l.textFields.join(', ')}` : 'no text';
-  return `- ${id}: ${photos}${flags.length ? `; ${flags.join('; ')}` : ''}; ${text}. ${LAYOUT_USE[id]}`;
-}).join('\n');
+  return [id, `- ${id}: ${photos}${flags.length ? `; ${flags.join('; ')}` : ''}; ${text}. ${LAYOUT_USE[id]}`];
+});
+const LAYOUT_CATALOGUE = CATALOGUE_LINES.map(([, l]) => l).join('\n');
+const REDO_CATALOGUE = CATALOGUE_LINES.filter(([id]) => id !== 'panorama').map(([, l]) => l).join('\n');
 
 const THEME_LIST = THEME_IDS.map((id) => `- ${id} (${THEMES[id].label}): ${THEME_USE[id]}`).join('\n');
 const COVER_LIST = COVER_TEMPLATE_IDS.map((id) => `- ${id}: ${COVER_USE[id]}`).join('\n');
+
+/** Caption, chapter-title and quote rules, shared by the book plan and single-page redo. */
+export const CAPTION_RULES = `- Sparse: about one caption per three pages. Most pages have no caption. Never caption every photo.
+- Specific and grounded: build each caption from the description, place and time in the table and from the user's note. Say what is particular about this moment: the light, the place, what people are doing.
+- Never invent names, places, food, weather, events or feelings that are not in the table or the note. If you cannot say something specific, write nothing.
+- Short: 3–12 words, plain sentence case. No exclamation marks, emoji or hashtags.
+- No clichés: never "Making memories", "Good times", "Memories made", "Wanderlust", "Adventure awaits", "Living our best life", "Unforgettable", "Paradise", "Squad" or anything like them.
+- Names: only names that appear in the user's note, and only at group level ("<names from the note> by the harbour" for a photo of the group). Never attach a name to one specific person in a photo. If you are unsure, leave names out.
+- Chapter titles: 1–4 words naming the place, day or moment ("The old port", "Day three, inland"). On a chapter-opener, chapterTitle becomes its title.
+- Quote pages: a short line taken from the user's note, or leave the quote empty (""). Never invent or attribute a famous quotation.
+- end-page: an optional quiet closing line in the same grounded voice.`;
+
+/** Title and subtitle rules, shared by the book plan and title suggestions. */
+export const TITLE_RULES = `- title: short (1–5 words, ideally under 30 characters), evocative and specific to this trip: its place, its people or its defining moment. Prefer a concrete image over an abstraction. Never generic ("Our Trip", "Vacation 2024", "Memories", "Adventures", "Wanderlust", "Travel Diary"). Write in the language and script of the user's note.
+- subtitle: one short line that adds who, where or what (shaped like "A week with the cousins on the coast"), grounded in the note and the photos, or "".`;
 
 export const PLAN_SYSTEM = `You are the designer and editor of a printed photobook: the person who looked at every photo and understood the trip. You turn a table of analysed photos into the complete plan for the book. The result should feel like a story someone designed, not photos poured into a grid. Return JSON only, in the exact shape requested.
 
@@ -111,19 +128,10 @@ ${LAYOUT_CATALOGUE}
 - Use clusters and day changes to find chapters: a new cluster or a new day is a natural chapter break.
 
 # Captions
-- Sparse: about one caption per three pages. Most pages have no caption. Never caption every photo.
-- Specific and grounded: build each caption from the description, place and time in the table and from the user's note. Say what is particular about this moment: the light, the place, what people are doing.
-- Never invent names, places, food, weather, events or feelings that are not in the table or the note. If you cannot say something specific, write nothing.
-- Short: 3–12 words, plain sentence case. No exclamation marks, emoji or hashtags.
-- No clichés: never "Making memories", "Good times", "Memories made", "Wanderlust", "Adventure awaits", "Living our best life", "Unforgettable", "Paradise", "Squad" or anything like them.
-- Names: only names that appear in the user's note, and only at group level ("<names from the note> by the harbour" for a photo of the group). Never attach a name to one specific person in a photo. If you are unsure, leave names out.
-- Chapter titles: 1–4 words naming the place, day or moment ("The old port", "Day three, inland"). On a chapter-opener, chapterTitle becomes its title.
-- Quote pages: a short line taken from the user's note, or leave the quote empty (""). Never invent or attribute a famous quotation.
-- end-page: an optional quiet closing line in the same grounded voice.
+${CAPTION_RULES}
 
 # Title and cover
-- title: short (1–5 words, ideally under 30 characters), evocative and specific to this trip: its place, its people or its defining moment. Prefer a concrete image over an abstraction. Never generic ("Our Trip", "Vacation 2024", "Memories", "Adventures", "Wanderlust", "Travel Diary"). Write in the language and script of the user's note.
-- subtitle: one short line that adds who, where or what (shaped like "A week with the cousins on the coast"), grounded in the note and the photos, or "".
+${TITLE_RULES}
 - dateline: copy the dateline given in the request exactly, or null when the request says there is none. Never make up dates.
 - coverPhotoId: the photo that could stand for the whole trip: high hero score, a clear subject, suited to the cover template. backPhotoId: a quiet, simple photo, or null.
 - coverTemplateId:
@@ -212,6 +220,19 @@ function shortTime(iso: string | null): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+/** One compact table line per photo (shared by planning, redo and titles). */
+export function photoLine(p: PlanPhotoRow): string {
+  const flags = [p.lowRes ? 'low' : '', p.panorama ? 'pano' : ''].filter(Boolean).join(' ') || '-';
+  return [
+    `photo:${p.id}`, shortTime(p.takenAt), p.gps ? latLon(p.gps) : '-', p.place ? capText(p.place, 30) : '-',
+    p.description ? capText(p.description, DESC_MAX) : '(not analysed)',
+    p.mood.length ? p.mood.slice(0, 3).map((m) => capText(m, 15)).join(',') : '-',
+    p.heroScore.toFixed(2), p.orientation, flags,
+  ].join(' | ');
+}
+
+export const PHOTO_COLUMNS = 'id | taken (local time) | lat,lon | place | description | mood | hero score 0-1 | orientation (L landscape, P portrait, S square) | flags';
+
 /**
  * The per-book request. One compact line per photo, with GPS rounded to 2 decimals (about 1 km) and a
  * single trip-geography line; no file names (they can contain personal names).
@@ -221,15 +242,7 @@ export function planUser(i: {
 }): string {
   const low = i.photos.filter((p) => p.lowRes).map((p) => p.id);
   const pano = i.photos.filter((p) => p.panorama).map((p) => p.id);
-  const rows = i.photos.map((p) => {
-    const flags = [p.lowRes ? 'low' : '', p.panorama ? 'pano' : ''].filter(Boolean).join(' ') || '-';
-    return [
-      `photo:${p.id}`, shortTime(p.takenAt), p.gps ? latLon(p.gps) : '-', p.place ? capText(p.place, 30) : '-',
-      p.description ? capText(p.description, DESC_MAX) : '(not analysed)',
-      p.mood.length ? p.mood.slice(0, 3).map((m) => capText(m, 15)).join(',') : '-',
-      p.heroScore.toFixed(2), p.orientation, flags,
-    ].join(' | ');
-  });
+  const rows = i.photos.map(photoLine);
   const note = i.note.trim() ? capText(i.note, NOTE_MAX) : '(none)';
   const geo = tripGeography(i.photos);
   return [
@@ -241,7 +254,98 @@ export function planUser(i: {
     `Under 200 DPI at full page (never full-bleed, hero-caption or panorama): ${low.length ? low.join(', ') : 'none'}`,
     `Panorama candidates: ${pano.length ? pano.join(', ') : 'none'}`,
     '',
-    `${i.photos.length} photos in chronological order. Columns: id | taken (local time) | lat,lon | place | description | mood | hero score 0-1 | orientation (L landscape, P portrait, S square) | flags`,
+    `${i.photos.length} photos in chronological order. Columns: ${PHOTO_COLUMNS}`,
     ...rows,
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Redo one page
+// ---------------------------------------------------------------------------
+
+export const REDO_SYSTEM = `You are the designer and editor of a printed photobook. One page is being redesigned. You are shown the pages around it, the photos currently on it and some unused photos that could replace or join them. Return ONE page as JSON only: { "layout", "photoIds", "text", "chapterTitle" }.
+
+# The page
+- layout: an id from the catalogue below. Never "panorama"; panoramas are not available here.
+- photoIds: exactly as many ids as the layout has photo slots, in slot order, each used once. Choose only from the photo table. Prefer the photos currently on the page and bring in unused ones only when they make a clearly better page. A page with no photo slots has an empty list.
+- text: only the layout's text fields (caption, title or quote). Leave a field out when it has nothing worth saying.
+- chapterTitle: set only when this page opens a chapter (the current value is shown); otherwise null.
+
+# Layout catalogue (slot orientation preferences in brackets)
+${REDO_CATALOGUE}
+
+# Fit
+- Choose a layout that differs from the page's current one unless nothing else suits the photos, and that does not repeat the layouts of the two pages on either side.
+- Match orientation: P photos in portrait slots, L photos in landscape slots; S fits anywhere.
+- Photos flagged "low" are under 200 DPI at full page and would print blurry. Never put them in full-bleed or hero-caption; use margin-caption or a multi-photo layout.
+- Do not repeat the caption or idea of the neighbouring pages.
+
+# Captions
+${CAPTION_RULES}
+
+Output JSON only, with no commentary or code fences.`;
+
+export interface RedoNeighbour {
+  /** Offset from the page being redone: -2, -1, 1, 2. */
+  offset: number;
+  layout: LayoutId;
+  chapterTitle: string | null;
+  captions: string[];
+  descriptions: string[];
+}
+
+export function redoUser(i: {
+  name: string; note: string; layout: LayoutId; chapterTitle: string | null; text: Record<string, string>;
+  neighbours: RedoNeighbour[]; current: PlanPhotoRow[]; candidates: PlanPhotoRow[];
+}): string {
+  const side = (n: RedoNeighbour) => `- ${n.offset < 0 ? `${-n.offset} before` : `${n.offset} after`}: ${n.layout}`
+    + `${n.chapterTitle ? `; chapter "${capText(n.chapterTitle, 40)}"` : ''}`
+    + `${n.captions.length ? `; text: ${n.captions.map((c) => `"${capText(c, 80)}"`).join(' / ')}` : ''}`
+    + `${n.descriptions.length ? `; shows: ${n.descriptions.map((d) => capText(d, 50)).join(' / ')}` : ''}`;
+  const texts = Object.values(i.text).filter(Boolean).map((t) => `"${capText(t, 80)}"`).join(' / ');
+  return [
+    `Redesign one page of the book "${capText(i.name, 120) || '(untitled)'}".`,
+    `User's note: ${i.note.trim() ? capText(i.note, NOTE_MAX) : '(none)'}`,
+    `Current page: layout ${i.layout}; chapterTitle ${i.chapterTitle ? `"${capText(i.chapterTitle, 40)}"` : 'null'}${texts ? `; text ${texts}` : ''}`,
+    'Neighbouring pages (do not reuse their photos):',
+    ...(i.neighbours.length ? i.neighbours.map(side) : ['- none']),
+    '',
+    `Photos currently on the page (${i.current.length}):`,
+    ...(i.current.length ? i.current.map(photoLine) : ['(none)']),
+    '',
+    `Unused candidates (${i.candidates.length}):`,
+    ...(i.candidates.length ? i.candidates.map(photoLine) : ['(none)']),
+    '',
+    `Columns: ${PHOTO_COLUMNS}`,
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Title suggestions
+// ---------------------------------------------------------------------------
+
+export const TITLES_SYSTEM = `You write the title and subtitle for the cover of a printed travel photobook. You are given the user's note, the trip's dates and places, and a sample of what the photos show. Return JSON only: { "titles": [ { "title", "subtitle" } ] } with exactly 5 different suggestions, each with its own angle (a place, a moment, the people, a mood, a phrase from the note).
+
+# Rules
+${TITLE_RULES}
+- title: at most 40 characters. subtitle: at most 70 characters.
+- Ground every suggestion in the note, the places and the dates given. Never invent places, events or names.
+- Names: only names that appear in the user's note, and only at group level ("a week with <names from the note>"). Never attach a name to one specific person in a photo.
+- No emoji or hashtags, and no clichés: never "Making memories", "Good times", "Memories made", "Wanderlust", "Adventure awaits", "Living our best life", "Unforgettable", "Paradise", "Squad" or anything like them.
+
+Output JSON only, with no commentary or code fences.`;
+
+export function titlesUser(i: {
+  name: string; note: string; dateline: string | null; geography: string | null; places: string[]; sample: string[];
+}): string {
+  return [
+    'Suggest 5 cover titles with subtitles.',
+    `Working title from the user: ${capText(i.name, 120) || '(none)'}`,
+    `User's note: ${i.note.trim() ? capText(i.note, NOTE_MAX) : '(none)'}`,
+    `Dates: ${i.dateline ?? 'unknown'}`,
+    ...(i.geography ? [i.geography] : []),
+    `Places seen in the photos: ${i.places.length ? i.places.join(', ') : 'none labelled'}`,
+    'A sample of what the photos show:',
+    ...(i.sample.length ? i.sample.map((d) => `- ${d}`) : ['- (not analysed)']),
   ].join('\n');
 }

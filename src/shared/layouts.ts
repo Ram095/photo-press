@@ -1,6 +1,6 @@
 import type { Rect } from './print';
 import type { Cover, CoverBackground, CoverInset, PhotoId, TextLayer, TextStyle } from './book';
-import { THEMES, type Theme, type ThemeId } from './themes';
+import { THEMES, groundFor, legibleOn, type Theme, type ThemeId } from './themes';
 
 // ---------------------------------------------------------------------------
 // Interior page layouts
@@ -150,7 +150,11 @@ export interface CoverTemplateContext {
   themeId: ThemeId;
 }
 
-const CENTER_CROP = { focalX: 0.5, focalY: 0.5, zoom: 1 };
+const CENTER_CROP = { focalX: 0.5, focalY: 0.5, zoom: 1 } as const;
+/** A fresh centre crop per use, so no two covers share (and later mutate) one object. */
+const centerCrop = () => ({ ...CENTER_CROP });
+/** Small type (12pt subtitles, 9pt datelines) needs at least 4.5:1; aim a touch above. */
+const SMALL_TEXT_CONTRAST = 4.6;
 
 function style(font: string, color: string, over: Partial<TextStyle> = {}): TextStyle {
   return {
@@ -160,7 +164,7 @@ function style(font: string, color: string, over: Partial<TextStyle> = {}): Text
 }
 
 /** Per-theme title voice, layered under each template's size and placement. */
-function titleVoice(t: Theme): Partial<TextStyle> {
+export function titleVoice(t: Theme): Partial<TextStyle> {
   switch (t.id) {
     case 'film': return { weight: 400, letterSpacingEm: -0.015, lineHeight: 1.0 };
     case 'modern': return { weight: 600, letterSpacingEm: -0.035, lineHeight: 0.95 };
@@ -180,18 +184,22 @@ function layer(
 
 /**
  * A starting arrangement of layers for the cover designer. Positions are fractions of the panel,
- * top-left of each text box. Per template:
- *  - cover-fullbleed: photo over the whole wrap, light type with shadow.
- *  - cover-framed: cloth ground in the theme accent, a large inset photo, type centred beneath it.
+ * top-left of each text box. A title in the lower half of its panel sits on the layer below it and grows
+ * upward to its `y` (CoverView), so long titles never collide with the subtitle. Per template:
+ *  - cover-fullbleed: photo over the front panel and its wrap, light type with shadow; back and spine on paper linen.
+ *  - cover-framed: cloth ground in the theme accent (deepened for contrast), a large inset photo, type centred beneath it.
  *  - cover-typographic: paper-coloured linen, type-first, a small inset photo low on the right.
- *  - cover-collage: photos tiled, title on a paper band.
+ *  - cover-collage: photos tiled over the front panel, title on a paper band; back and spine on paper linen.
  * Templates that need a photo fall back to a plain colour ground when there are none.
  */
 export function coverTemplate(
   id: CoverTemplateId, ctx: CoverTemplateContext,
 ): Pick<Cover, 'templateId' | 'background' | 'inset' | 'textLayers'> {
   const t = THEMES[ctx.themeId];
-  const { paper, ink, accent, muted } = t.colors;
+  const { paper, ink, accent } = t.colors;
+  // Small type on paper must stay readable: deepen the accent and muted tones only where they fall short.
+  const accentText = legibleOn(accent, paper, SMALL_TEXT_CONTRAST);
+  const muted = legibleOn(t.colors.muted, paper, SMALL_TEXT_CONTRAST);
   const hasPhoto = ctx.photoIds.length > 0;
   const plain: CoverBackground = { kind: 'color', color: paper, texture: 'linen' };
   const voice = titleVoice(t);
@@ -209,26 +217,29 @@ export function coverTemplate(
 
   switch (effective) {
     case 'cover-fullbleed': {
-      background = { kind: 'photo', photoId: ctx.photoIds[0], crop: CENTER_CROP };
+      background = { kind: 'photo', photoId: ctx.photoIds[0], crop: centerCrop() };
       const light = '#FFFFFF';
       front = [
-        layer('title', 'title', 'front', ctx.title, 0.08, 0.66, 0.84,
+        // The title's box reaches from 0.5 down to the subtitle; it sits on the subtitle and grows upward.
+        layer('title', 'title', 'front', ctx.title, 0.08, 0.5, 0.84,
           style(t.displayFont, light, { sizePt: 56, ...voice, shadow: true })),
-        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.08, 0.84, 0.7,
+        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.08, 0.85, 0.7,
           style(t.bodyFont, light, { sizePt: 14, lineHeight: 1.3, shadow: true })),
         layer('dateline', 'dateline', 'front', dateText, 0.08, 0.07, 0.84,
           style(t.bodyFont, light, { ...datelineVoice, shadow: true }), dateVisible),
       ];
-      spineColor = light;
-      backColor = light;
+      // Back and spine are the paper-linen ground (see CoverView), so they take the ink.
+      spineColor = ink;
+      backColor = muted;
       break;
     }
     case 'cover-framed': {
-      background = { kind: 'color', color: accent, texture: 'cloth' };
+      // The cloth is deepened where needed so paper-coloured small type on it reads at 4.5:1 or better.
+      background = { kind: 'color', color: groundFor(paper, accent, SMALL_TEXT_CONTRAST), texture: 'cloth' };
       // A large framed photo fills the upper panel; type is centred beneath it on the cloth.
-      inset = { photoId: ctx.photoIds[0], crop: CENTER_CROP, rect: r(0.12, 0.1, 0.76, 0.58) };
+      inset = { photoId: ctx.photoIds[0], crop: centerCrop(), rect: r(0.12, 0.1, 0.76, 0.58) };
       front = [
-        layer('title', 'title', 'front', ctx.title, 0.1, 0.74, 0.8,
+        layer('title', 'title', 'front', ctx.title, 0.1, 0.71, 0.8,
           style(t.displayFont, paper, { sizePt: 40, ...voice, align: 'center' })),
         layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.15, 0.87, 0.7,
           style(t.bodyFont, paper, { sizePt: 12, lineHeight: 1.3, align: 'center' })),
@@ -242,12 +253,12 @@ export function coverTemplate(
     case 'cover-typographic': {
       background = plain;
       // Big type set high and left, a small photo low on the right, the dateline pinned near the foot.
-      if (hasPhoto) inset = { photoId: ctx.photoIds[0], crop: CENTER_CROP, rect: r(0.6, 0.64, 0.3, 0.2) };
+      if (hasPhoto) inset = { photoId: ctx.photoIds[0], crop: centerCrop(), rect: r(0.6, 0.64, 0.3, 0.2) };
       front = [
         layer('title', 'title', 'front', ctx.title, 0.1, 0.22, 0.78,
           style(t.displayFont, ink, { sizePt: 72, ...voice })),
         layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.1, 0.56, 0.46,
-          style(t.bodyFont, accent, { sizePt: 15, lineHeight: 1.3, italic: t.captionStyle === 'italic-serif' })),
+          style(t.bodyFont, accentText, { sizePt: 15, lineHeight: 1.3, italic: t.captionStyle === 'italic-serif' })),
         layer('dateline', 'dateline', 'front', dateText, 0.1, 0.88, 0.8,
           style(t.bodyFont, muted, datelineVoice), dateVisible),
       ];
@@ -259,27 +270,27 @@ export function coverTemplate(
       background = { kind: 'collage', photoIds: ctx.photoIds.slice(0, 5) };
       const band = { color: paper, opacity: 0.94 };
       front = [
-        layer('title', 'title', 'front', ctx.title, 0.12, 0.4, 0.76,
+        // Title sits on the subtitle (both on paper bands) so the two read as one label over the tiles.
+        layer('title', 'title', 'front', ctx.title, 0.12, 0.45, 0.76,
           style(t.displayFont, ink, { sizePt: 44, ...voice, align: 'center', band })),
-        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.2, 0.56, 0.6,
+        layer('subtitle', 'subtitle', 'front', ctx.subtitle, 0.2, 0.62, 0.6,
           style(t.bodyFont, ink, { sizePt: 12, lineHeight: 1.3, align: 'center', band })),
         layer('dateline', 'dateline', 'front', dateText, 0.2, 0.9, 0.6,
           style(t.bodyFont, ink, { ...datelineVoice, align: 'center', band }), dateVisible),
       ];
-      spineColor = '#FFFFFF';
-      backColor = '#FFFFFF';
+      spineColor = ink;
+      backColor = muted;
       break;
     }
   }
 
-  const onPhoto = effective === 'cover-fullbleed' || effective === 'cover-collage';
   const spine = layer('spine', 'spine', 'spine', ctx.title, 0, 0.5, 1,
     style(t.displayFont, spineColor, {
       sizePt: 11, weight: voice.weight ?? 400, letterSpacingEm: 0.08, textCase: voice.textCase ?? 'none',
-      align: 'center', shadow: onPhoto,
+      align: 'center', shadow: false,
     }));
   const back = layer('back', 'back', 'back', '', 0.12, 0.8, 0.76,
-    style(t.bodyFont, backColor, { sizePt: 9, lineHeight: 1.45, shadow: onPhoto }));
+    style(t.bodyFont, backColor, { sizePt: 9, lineHeight: 1.45 }));
 
   return { templateId: id, background, inset, textLayers: [...front, spine, back] };
 }

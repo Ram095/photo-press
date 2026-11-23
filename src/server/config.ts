@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ProviderName } from '../shared/book';
 
 export const PROJECTS_DIR = path.resolve(process.env.PROJECTS_DIR ?? './projects');
-export const PORT = 5174;
+export const PORT = Number(process.env.PORT ?? 5174);
 
 /** API keys are read only on the server, at call time (so tests can toggle env vars), and never leave it. */
 export const keys = (): Partial<Record<ProviderName, string>> => ({

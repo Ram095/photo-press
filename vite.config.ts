@@ -11,5 +11,6 @@ export default defineConfig({
       '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)),
     },
   },
-  server: { proxy: { '/api': 'http://localhost:5174' } },
+  // API_PORT lets a second dev server run beside one already on :5174.
+  server: { proxy: { '/api': `http://localhost:${process.env.API_PORT ?? 5174}` } },
 });

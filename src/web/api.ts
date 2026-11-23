@@ -1,4 +1,5 @@
 import type { Book, Job, PhotoMeta } from '@shared/book';
+import type { PhotoSize } from './book/units';
 import type { JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
 
 export class ApiError extends Error {
@@ -29,6 +30,13 @@ export const putBook = (book: Book) => request<{ ok: true }>(`/api/projects/${bo
 export const listPhotos = (id: string) => request<PhotoMeta[]>(`/api/projects/${id}/photos`);
 export const thumbUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/thumb`;
 export const originalUrl = (id: string, photoId: string) => `/api/projects/${id}/photos/${photoId}/original`;
+
+/** `preview` (1600px) arrives with the preview export; until then it falls back to the thumbnail. */
+export function photoUrl(id: string, photoId: string, size: PhotoSize): string {
+  return size === 'original' ? originalUrl(id, photoId) : thumbUrl(id, photoId);
+}
+/** A `photoUrl` bound to one project, in the shape PageView/CoverView take. */
+export const photoUrlFor = (id: string) => (photoId: string, size: PhotoSize) => photoUrl(id, photoId, size);
 
 export const UPLOAD_CHUNK = 10;
 

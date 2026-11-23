@@ -1,7 +1,7 @@
-import { test, expect, describe } from 'vitest';
+import { test, it, expect, describe } from 'vitest';
 import { existsSync } from 'node:fs';
 import { LAYOUTS, LAYOUT_IDS, COVER_TEMPLATE_IDS, coverTemplate, type LayoutId } from '../../src/shared/layouts';
-import { THEMES, THEME_IDS, BUNDLED_FONTS, fontStack } from '../../src/shared/themes';
+import { THEMES, THEME_IDS, BUNDLED_FONTS, contrastRatio, fontStack } from '../../src/shared/themes';
 import { CoverSchema, LayoutIdSchema, ThemeIdSchema } from '../../src/shared/book';
 
 const ctx = {
@@ -139,5 +139,28 @@ describe('themes and fonts', () => {
 
   test('THEMES has the 4 ids', () => {
     expect(Object.keys(THEMES).sort()).toEqual(['adventure', 'family', 'film', 'modern']);
+  });
+});
+
+describe('cover template contrast', () => {
+  it.each(THEME_IDS)('%s: small type on paper or cloth reads at 4.5:1 or better', (themeId) => {
+    const ctx = { title: 'T', subtitle: 'S', dateline: 'D', photoIds: ['a'], themeId };
+    const paper = THEMES[themeId].colors.paper;
+    const framed = coverTemplate('cover-framed', ctx);
+    const cloth = framed.background.kind === 'color' ? framed.background.color : '';
+    for (const l of framed.textLayers.filter((x) => x.panel === 'front')) {
+      expect(contrastRatio(l.style.color, cloth)).toBeGreaterThanOrEqual(4.5);
+    }
+    const typo = coverTemplate('cover-typographic', ctx);
+    for (const l of typo.textLayers.filter((x) => x.role === 'subtitle' || x.role === 'dateline' || x.role === 'back')) {
+      expect(contrastRatio(l.style.color, paper)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('gives every template its own crop object', () => {
+    const ctx = { title: 'T', subtitle: '', dateline: null, photoIds: ['a'], themeId: 'film' as const };
+    const a = coverTemplate('cover-fullbleed', ctx).background;
+    const b = coverTemplate('cover-fullbleed', ctx).background;
+    expect(a.kind === 'photo' && b.kind === 'photo' && a.crop !== b.crop).toBe(true);
   });
 });

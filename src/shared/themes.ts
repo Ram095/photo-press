@@ -86,3 +86,55 @@ export const FALLBACK_FONTS = ['Noto Sans Devanagari', 'Noto Color Emoji'] as co
 export function fontStack(font: string): string {
   return `'${font}', 'Noto Sans Devanagari', 'Noto Color Emoji', sans-serif`;
 }
+
+// ---------------------------------------------------------------------------
+// Colour contrast (WCAG 2 relative luminance)
+// ---------------------------------------------------------------------------
+
+function rgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6);
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const toHex = (c: [number, number, number]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+
+/**
+ * Moves `color` towards black (or white, on a dark ground) in small steps until it reaches `min`
+ * contrast against `ground`, keeping its hue as far as possible. Returns `color` unchanged if it already passes.
+ */
+export function legibleOn(color: string, ground: string, min = 4.5): string {
+  if (contrastRatio(color, ground) >= min) return color;
+  const target = luminance(ground) > 0.18 ? 0 : 255;
+  const from = rgb(color);
+  for (let t = 0.04; t <= 1; t += 0.04) {
+    const c = toHex(from.map((v) => v + (target - v) * t) as [number, number, number]);
+    if (contrastRatio(c, ground) >= min) return c;
+  }
+  return target === 0 ? '#000000' : '#FFFFFF';
+}
+
+/** Darkens (or lightens) a ground colour until `text` set on it reaches `min` contrast. */
+export function groundFor(text: string, ground: string, min = 4.5): string {
+  if (contrastRatio(text, ground) >= min) return ground;
+  const target = luminance(text) > 0.18 ? 0 : 255;
+  const from = rgb(ground);
+  for (let t = 0.04; t <= 1; t += 0.04) {
+    const c = toHex(from.map((v) => v + (target - v) * t) as [number, number, number]);
+    if (contrastRatio(text, c) >= min) return c;
+  }
+  return target === 0 ? '#000000' : '#FFFFFF';
+}

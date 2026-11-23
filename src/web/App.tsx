@@ -1,6 +1,7 @@
 import { Link, Route, Routes, useParams } from 'react-router-dom';
 import Home from './routes/Home';
 import Create from './routes/Create';
+import DevSample from './routes/DevSample';
 
 function Placeholder({ title }: { title: string }) {
   const params = useParams();
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/new" element={<Create />} />
         <Route path="/book/:id" element={<Placeholder title="Editor" />} />
         <Route path="/print/:id/:kind" element={<Placeholder title="Print" />} />
+        {import.meta.env.DEV && <Route path="/dev/sample" element={<DevSample />} />}
         <Route path="*" element={<Placeholder title="Not found" />} />
       </Routes>
     </>

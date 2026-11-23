@@ -4,7 +4,8 @@ import path from 'node:path';
 import { BookSchema, type Book, type PhotoAnalysis, type PhotoMeta } from '../shared/book';
 import { coverTemplate } from '../shared/layouts';
 import { DEFAULT_PRINT } from '../shared/print';
-import { DEFAULT_MODELS, PROJECTS_DIR } from './config';
+import { defaultModels } from './ai/registry';
+import { PROJECTS_DIR } from './config';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +62,7 @@ export async function createProject(name: string, note: string): Promise<Book> {
     unused: [],
     coverArts: [],
     print: { ...DEFAULT_PRINT },
-    models: structuredClone(DEFAULT_MODELS),
+    models: defaultModels(),
     provenance: {},
   };
   await saveBook(book);

@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'node:fs/promises';
 import multer from 'multer';
 import { BookSchema, type PhotoMeta } from '../shared/book';
+import { jobOptions } from './ai/registry';
 import { detectKind, findOriginal, ingestPhoto } from './images';
 import {
   UUID_RE, createProject, listProjects, loadBook, loadPhotos, projectPath, saveBook, savePhotos, withProjectLock,
@@ -31,6 +32,11 @@ export function createApp(): express.Express {
       throw new HttpError(404, 'Project not found');
     }
   };
+
+  // Capability/availability only; never includes key values.
+  app.get('/api/providers', (_req, res) => {
+    res.json({ understand: jobOptions('understand'), plan: jobOptions('plan'), art: jobOptions('art') });
+  });
 
   app.post('/api/projects', async (req, res) => {
     const { name, note } = req.body ?? {};

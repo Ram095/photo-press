@@ -6,6 +6,7 @@ import { BookSchema, ModelChoiceSchema, ProviderNameSchema, type PhotoMeta } fro
 import { jobOptions } from './ai/registry';
 import { getJob, startJob } from './jobs';
 import { HttpError } from './httpError';
+import { ART_STYLES, assertCanRestyle, generateCoverArt, suggestArtPrompt } from './pipeline/coverArt';
 import { buildBook, estimateJobUsd } from './pipeline/plan';
 import { applyRedo, redoPage, suggestTitles } from './pipeline/redo';
 import { detectKind, findOriginal, ingestPhoto } from './images';
@@ -22,6 +23,7 @@ export function createApp(): express.Express {
 
   // Path-traversal guard: ids must be uuids.
   app.param('id', (_req, _res, next, v) => (UUID_RE.test(v) ? next() : next(new HttpError(400, 'Invalid project id'))));
+  app.param('artId', (_req, _res, next, v) => (UUID_RE.test(v) ? next() : next(new HttpError(400, 'Invalid art id'))));
   app.param('photoId', (_req, _res, next, v) => (UUID_RE.test(v) ? next() : next(new HttpError(400, 'Invalid photo id'))));
 
   const requireProject = async (id: string) => {
@@ -57,7 +59,13 @@ export function createApp(): express.Express {
     const parsed = BookSchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, `Invalid book: ${parsed.error.message}`);
     if (parsed.data.id !== req.params.id) throw new HttpError(400, 'Book id does not match project id');
-    await saveBook(parsed.data);
+    // Cover art is only ever added (by the art job); a stale editor copy must not drop it.
+    await withProjectLock(req.params.id, async () => {
+      const onDisk = await loadBook(req.params.id).catch(() => null);
+      const have = new Set(parsed.data.coverArts.map((a) => a.id));
+      const kept = onDisk ? onDisk.coverArts.filter((a) => !have.has(a.id)) : [];
+      await saveBook(kept.length ? { ...parsed.data, coverArts: [...parsed.data.coverArts, ...kept] } : parsed.data);
+    });
     res.json({ ok: true });
   });
 
@@ -126,7 +134,7 @@ export function createApp(): express.Express {
 
   app.get('/api/projects/:id/job', async (req, res) => {
     await requireProject(req.params.id);
-    res.json(getJob(req.params.id));
+    res.json(getJob(req.params.id, req.query.kind === 'art' ? 'art' : 'build'));
   });
 
   app.get('/api/projects/:id/estimate', async (req, res) => {
@@ -165,6 +173,59 @@ export function createApp(): express.Express {
     await requireProject(id);
     const book = await loadBook(id);
     res.json({ suggestions: await suggestTitles(book, await loadContext(id), book.models.plan) });
+  });
+
+  const ArtPromptBody = z.object({
+    mode: z.enum(['fromPhoto', 'fromTrip']),
+    style: z.string().trim().min(1).max(80).default(ART_STYLES[0]),
+    sourcePhotoId: z.string().regex(UUID_RE).nullable().default(null),
+  });
+  const ArtBody = ArtPromptBody.extend({
+    prompt: z.string().trim().min(1).max(2000),
+    count: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+  });
+
+  app.post('/api/projects/:id/art/prompt', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const body = ArtPromptBody.safeParse(req.body ?? {});
+    if (!body.success) throw new HttpError(400, `Invalid art prompt request: ${body.error.message}`);
+    const b = body.data;
+    if (b.mode === 'fromPhoto' && !b.sourcePhotoId) throw new HttpError(400, 'Pick a photo to restyle');
+    const book = await loadBook(id);
+    const analyses = await loadAnalysis(id).catch(() => []);
+    res.json({ prompt: await suggestArtPrompt(book, analyses, b.mode, b.style, b.sourcePhotoId, book.models.plan) });
+  });
+
+  app.post('/api/projects/:id/art', async (req, res) => {
+    const id = req.params.id;
+    await requireProject(id);
+    const body = ArtBody.safeParse(req.body ?? {});
+    if (!body.success) throw new HttpError(400, `Invalid art request: ${body.error.message}`);
+    const b = body.data;
+    const choice = (await loadBook(id)).models.art;
+    const usable = jobOptions('art').some((o) => o.provider === choice.provider && o.models.some((m) => m.id === choice.model));
+    if (!usable) throw new HttpError(400, 'Add a Gemini or OpenAI key to enable AI artwork');
+    assertCanRestyle(b.mode, choice);
+    if (b.mode === 'fromPhoto') {
+      if (!b.sourcePhotoId || !(await loadPhotos(id)).some((p) => p.id === b.sourcePhotoId)) throw new HttpError(400, 'Pick a photo to restyle');
+    }
+    try {
+      startJob(id, 'art', async (progress) => { await generateCoverArt(id, b, choice, progress); });
+    } catch (e) {
+      throw new HttpError(409, e instanceof Error ? e.message : 'A job is already running');
+    }
+    res.status(202).json(getJob(id, 'art'));
+  });
+
+  app.get('/api/projects/:id/art/:artId', async (req, res) => {
+    await requireProject(req.params.id);
+    const art = (await loadBook(req.params.id)).coverArts.find((a) => a.id === req.params.artId);
+    if (!art) throw new HttpError(404, 'Artwork not found');
+    const size = req.query.size === 'print' ? 'print' : 'preview';
+    const file = projectPath(req.params.id, size === 'print' ? (art.upscaledFile ?? art.file) : art.file);
+    await fs.access(file).catch(() => { throw new HttpError(404, 'Artwork file not found'); });
+    res.sendFile(file);
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

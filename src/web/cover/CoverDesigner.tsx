@@ -5,7 +5,7 @@ import { addTextLayer, removeTextLayer, setCover, updateTextLayer } from '@share
 import { COVER_TEMPLATE_IDS, coverTemplate, type CoverTemplateId } from '@shared/layouts';
 import { THEMES } from '@shared/themes';
 import { coverSheet, spineTextVisible, type Rect } from '@shared/print';
-import { photoUrlFor, suggestTitles, thumbUrl } from '@/api';
+import { artUrlFor, photoUrlFor, suggestTitles, thumbUrl } from '@/api';
 import CoverView from '@/book/CoverView';
 import type { ApplyOptions } from '@/book/useBook';
 import { Button } from '@/components/ui/button';
@@ -120,6 +120,7 @@ export default function CoverDesigner({ book, apply, photos, artPanel }: CoverDe
   const [cropPreview, setCropPreview] = useState<Crop | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<CoverTemplateId | null>(null);
   const photoUrl = useMemo(() => photoUrlFor(book.id), [book.id]);
+  const artUrl = useMemo(() => artUrlFor(book.id), [book.id]);
   const photoList = useMemo(() => Object.values(photos), [photos]);
 
   // What the canvas shows: the book plus any drag or crop in progress (neither is an undo step yet).
@@ -134,7 +135,9 @@ export default function CoverDesigner({ book, apply, photos, artPanel }: CoverDe
 
   const bg = book.cover.background;
   const sampleId = bg.kind === 'photo' ? bg.photoId : bg.kind === 'collage' ? bg.photoIds[0] : null;
-  const samples = useSamples(sampleId ? thumbUrl(book.id, sampleId) : null);
+  // Artwork is sampled from its same-origin preview, so the canvas stays readable.
+  const sampleUrl = bg.kind === 'art' ? artUrl(bg.artId, 'preview') : sampleId ? thumbUrl(book.id, sampleId) : null;
+  const samples = useSamples(sampleUrl);
 
   const [heights, setHeights] = useState<Record<string, number>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -149,8 +152,8 @@ export default function CoverDesigner({ book, apply, photos, artPanel }: CoverDe
     const area = { w: sheet.w - sheet.front.x, h: sheet.h };
     const px = (l.x + l.w / 2) * sheet.front.w;
     const py = sheet.front.y + l.y * sheet.front.h + (heights[l.id] ?? 0) / scale / 2;
-    const { u, v } = background.kind === 'photo'
-      ? imageFractionAt(px, py, area, samples.aspect, background.crop)
+    const { u, v } = background.kind === 'photo' || background.kind === 'art'
+      ? imageFractionAt(px, py, area, samples.aspect, background.kind === 'photo' ? background.crop : { focalX: 0.5, focalY: 0.5, zoom: 1 })
       : { u: px / area.w, v: py / area.h };
     return samples.cells[cellAt(u, v)] ?? null;
   };
@@ -420,7 +423,7 @@ export default function CoverDesigner({ book, apply, photos, artPanel }: CoverDe
           onPointerDown={(e) => { if (e.target === e.currentTarget) canvasRef.current?.focus(); }}
           className="relative flex-none rounded-[2px] shadow-[0_2px_4px_rgba(60,40,20,0.08),0_18px_40px_-12px_rgba(60,40,20,0.35)] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-4"
         >
-          <CoverView book={viewBook} mode="screen" part={part} scale={scale} photoUrl={photoUrl} overlays={guides} />
+          <CoverView book={viewBook} mode="screen" part={part} scale={scale} photoUrl={photoUrl} artUrl={artUrl} overlays={guides} />
           <div className="absolute inset-0">
             {overlayLayers.map((l) => {
               const p = panelRect(l);

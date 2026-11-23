@@ -1,4 +1,5 @@
 import type { CoverTemplateId, LayoutId, PhotoMeta, ThemeId } from '../../shared/book';
+import { ART_STYLES } from '../../shared/art';
 import { COVER_TEMPLATE_IDS, LAYOUTS, LAYOUT_IDS } from '../../shared/layouts';
 import { THEMES, THEME_IDS } from '../../shared/themes';
 
@@ -348,4 +349,49 @@ export function titlesUser(i: {
     'A sample of what the photos show:',
     ...(i.sample.length ? i.sample.map((d) => `- ${d}`) : ['- (not analysed)']),
   ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Cover artwork
+// ---------------------------------------------------------------------------
+
+export { ART_STYLES };
+
+/** Every art prompt carries this clause, so the user's own typography stays in control of the cover. */
+export const NO_TEXT_CLAUSE = 'no text, no lettering';
+
+export const ART_PROMPT_SYSTEM = `You write the image prompt for the cover artwork of a printed travel photobook. An image model will paint it, square, to sit behind the book's title. Return JSON only: { "prompt": "..." }.
+
+# Rules
+- One vivid paragraph of 50–110 words, in plain English, written as a direct instruction to an image model.
+- Place-specific: build the scene from the places, light and moods you are given, and describe concrete things the photos show (harbour boats, shuttered houses, a hill road, market awnings). Never invent a named landmark, city or country that is not in the information given.
+- Name the requested art style once and describe its look in a few words (paper grain, brush edges, flat ink layers).
+- Leave quiet composition space for a title: keep the upper or lower third calm and uncluttered, with the detail towards the middle and edges.
+- The prompt must include the exact phrase "${NO_TEXT_CLAUSE}" (no signs, captions, logos or watermarks either), because the book's title is set separately.
+- No people's faces or portraits, and never any names. Silhouettes and small distant figures are fine.
+- Warm, calm, printable colours; avoid harsh neon.
+
+Output JSON only, with no commentary or code fences.`;
+
+export function artPromptUser(i: {
+  mode: 'fromPhoto' | 'fromTrip'; style: string; places: string[]; moods: string[]; sample: string[];
+  source: { place: string | null; description: string } | null;
+}): string {
+  const lines = [
+    `Art style: ${capText(i.style, 60)}`,
+    `Places seen in the photos: ${i.places.length ? i.places.join(', ') : 'none labelled'}`,
+    `Moods: ${i.moods.length ? i.moods.join(', ') : 'unknown'}`,
+    'A sample of what the photos show:',
+    ...(i.sample.length ? i.sample.map((d) => `- ${d}`) : ['- (not analysed)']),
+  ];
+  if (i.mode === 'fromPhoto' && i.source) {
+    lines.push(
+      '',
+      'The image model will be given one of the trip photos and asked to restyle it, so write the prompt as a restyling instruction. Keep the scene recognisable: the same subject, setting, viewpoint and composition, repainted in the style above.',
+      `The photo shows: ${capText(i.source.description, 200) || '(no description)'}${i.source.place ? ` Place: ${capText(i.source.place, 40)}.` : ''}`,
+    );
+  } else {
+    lines.push('', 'Paint one original illustration that distils the whole trip, from the places and moods above. No photo is supplied.');
+  }
+  return lines.join('\n');
 }

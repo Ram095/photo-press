@@ -21,6 +21,7 @@ import PageInspector from '@/editor/PageInspector';
 import PageStrip from '@/editor/PageStrip';
 import SlotLayer from '@/editor/SlotLayer';
 import Tray from '@/editor/Tray';
+import CoverArtPanel from '@/cover/CoverArtPanel';
 import CoverDesigner from '@/cover/CoverDesigner';
 import { mergeRedo } from '@/editor/mergeRedo';
 import type { DragPayload } from '@/editor/dnd';
@@ -287,7 +288,7 @@ export default function Editor() {
     return (
       <Shell>
         {topBar}
-        <CoverDesigner book={book} apply={apply} photos={photos} />
+        <CoverDesigner book={book} apply={apply} photos={photos} artPanel={<CoverArtPanel book={book} apply={apply} photos={photos} />} />
       </Shell>
     );
   }

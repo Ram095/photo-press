@@ -83,6 +83,50 @@ describe('gemini adapter', () => {
   });
 });
 
+describe('image adapters', () => {
+  const png = Buffer.from('PNGDATA');
+  const source = { mime: 'image/jpeg' as const, data: Buffer.from('SRC'), label: 'photo:x' };
+
+  it('openai generates with n and b64 output, and edits when a source is given', async () => {
+    const generate = vi.fn().mockResolvedValue({ data: [{ b64_json: png.toString('base64') }, { b64_json: png.toString('base64') }] });
+    const edit = vi.fn().mockResolvedValue({ data: [{ b64_json: png.toString('base64') }] });
+    const a = createOpenAIAdapter({ images: { generate, edit } } as never);
+    const out = await a.images!('gpt-image-1', { prompt: 'P', count: 2, size: '1024x1024' });
+    expect(out).toEqual([png, png]);
+    expect(generate).toHaveBeenCalledWith({ model: 'gpt-image-1', prompt: 'P', n: 2, size: '1024x1024' }, { timeout: 300_000 });
+    expect(edit).not.toHaveBeenCalled();
+    await a.images!('gpt-image-1', { prompt: 'P', count: 1, size: '1024x1024', source });
+    const p = edit.mock.calls[0][0];
+    expect(p).toMatchObject({ model: 'gpt-image-1', prompt: 'P', n: 1, size: '1024x1024' });
+    expect(p.image.name).toBe('source.jpg');
+    expect(p.image.type).toBe('image/jpeg');
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+  it('openai throws when nothing comes back', async () => {
+    const a = createOpenAIAdapter({ images: { generate: vi.fn().mockResolvedValue({ data: [] }) } } as never);
+    await expect(a.images!('gpt-image-1', { prompt: 'P', count: 2, size: '1024x1024' })).rejects.toThrow('no image');
+  });
+
+  const reply = (data?: string) => ({ candidates: [{ content: { parts: [{ text: 'hi' }, ...(data ? [{ inlineData: { mimeType: 'image/png', data } }] : [])] } }] });
+  it('gemini calls generateContent once per image with IMAGE modality, the source as inlineData first', async () => {
+    const generateContent = vi.fn().mockResolvedValue(reply(png.toString('base64')));
+    const a = createGeminiAdapter({ models: { generateContent } } as never);
+    const out = await a.images!('gemini-2.5-flash-image', { prompt: 'P', count: 3, size: '1024x1024', source });
+    expect(out).toEqual([png, png, png]);
+    expect(generateContent).toHaveBeenCalledTimes(3);
+    const p = generateContent.mock.calls[0][0];
+    expect(p.model).toBe('gemini-2.5-flash-image');
+    expect(p.config).toMatchObject({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1' }, httpOptions: { timeout: 300_000 } });
+    expect(p.contents[0].parts).toEqual([{ inlineData: { mimeType: 'image/jpeg', data: Buffer.from('SRC').toString('base64') } }, { text: 'P' }]);
+  });
+  it('gemini without a source sends only the prompt, and a reply with no image throws', async () => {
+    const generateContent = vi.fn().mockResolvedValue(reply());
+    const a = createGeminiAdapter({ models: { generateContent } } as never);
+    await expect(a.images!('m', { prompt: 'P', count: 1, size: '1024x1024' })).rejects.toThrow('no image');
+    expect(generateContent.mock.calls[0][0].contents[0].parts).toEqual([{ text: 'P' }]);
+  });
+});
+
 describe('deepseek adapter', () => {
   const mk = () => {
     const create = vi.fn().mockResolvedValue({ choices: [{ message: { content: '{"a":"d"}' } }] });

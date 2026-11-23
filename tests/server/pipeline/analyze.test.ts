@@ -204,16 +204,17 @@ describe('orderPhotos / localDedupe', () => {
 });
 
 describe('jobs', () => {
-  it('refuses a second running job and records errors', async () => {
+  it('refuses a second running job of the same kind, lets another kind run alongside, and records errors', async () => {
     let release!: () => void;
     jobs.startJob('proj', 'build', () => new Promise<void>((r) => { release = r; }));
-    expect(() => jobs.startJob('proj', 'art', async () => {})).toThrow('A build job is already running');
+    expect(() => jobs.startJob('proj', 'build', async () => {})).toThrow('A build job is already running');
+    jobs.startJob('proj', 'art', async () => { throw new Error('nope'); });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(jobs.getJob('proj', 'art')).toMatchObject({ phase: 'error', error: 'nope' });
+    expect(jobs.getJob('proj')?.phase).toBe('dedupe');
     release();
     await new Promise((r) => setTimeout(r, 5));
     expect(jobs.getJob('proj')?.phase).toBe('done');
-    jobs.startJob('proj', 'art', async () => { throw new Error('nope'); });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(jobs.getJob('proj')).toMatchObject({ phase: 'error', error: 'nope' });
     expect(jobs.getJob('other')).toBeNull();
   });
 });

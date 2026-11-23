@@ -14,8 +14,8 @@ export interface CoverViewProps {
   overlays?: boolean;
   scale?: number;
   photoUrl: (photoId: string, size: PhotoSize) => string;
-  /** URL for a generated cover artwork; without it an art background shows the plain paper ground. */
-  artUrl?: (artId: string) => string;
+  /** URL for a generated cover artwork (preview on screen, print size in print mode); without it an art background shows the plain paper ground. */
+  artUrl?: (artId: string, size: 'preview' | 'print') => string;
   imageSize?: PhotoSize;
 }
 
@@ -145,7 +145,7 @@ export default function CoverView({
       case 'art':
         return [paperBack, (
           <div key="art" style={{ ...abs(frontArea.x, frontArea.y, frontArea.w, frontArea.h, mm), overflow: 'hidden', backgroundColor: colors.paper }}>
-            {artUrl && <CroppedPhoto src={artUrl(bg.artId)} crop={{ focalX: 0.5, focalY: 0.5, zoom: 1 }} />}
+            {artUrl && <CroppedPhoto src={artUrl(bg.artId, mode === 'print' ? 'print' : 'preview')} crop={{ focalX: 0.5, focalY: 0.5, zoom: 1 }} />}
           </div>
         )];
       case 'collage': {

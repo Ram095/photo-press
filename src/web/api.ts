@@ -1,6 +1,6 @@
 import type { Book, Job, PhotoMeta } from '@shared/book';
 import type { PhotoSize } from './book/units';
-import type { JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
+import type { JobKind, JobProgress, Models, ProjectSummary, ProvidersResponse, SkippedFile } from '@shared/api';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -71,10 +71,21 @@ export async function uploadPhotos(
 export const getProviders = () => request<ProvidersResponse>('/api/providers');
 export const startBuild = (id: string, adjust: number, models: Partial<Models>) =>
   request<JobProgress>(`/api/projects/${id}/build`, json('POST', { adjust, models }));
-export const getJob = (id: string) => request<JobProgress | null>(`/api/projects/${id}/job`);
+export const getJob = (id: string, kind: JobKind = 'build') =>
+  request<JobProgress | null>(`/api/projects/${id}/job${kind === 'art' ? '?kind=art' : ''}`);
 export const estimate = (id: string, job: 'understand' | 'plan', provider: string, model: string) =>
   request<{ usd: number }>(`/api/projects/${id}/estimate?${new URLSearchParams({ job, provider, model })}`);
 export const redoPage = (id: string, pageId: string, force = false) =>
   request<Book>(`/api/projects/${id}/pages/${pageId}/redo`, json('POST', { force }));
 export const suggestTitles = (id: string) => request<{ suggestions: { title: string; subtitle: string }[] }>(`/api/projects/${id}/titles`, json('POST', {}));
 export type { Job };
+
+export interface ArtPromptRequest { mode: 'fromPhoto' | 'fromTrip'; style: string; sourcePhotoId: string | null }
+export const suggestArtPrompt = (id: string, r: ArtPromptRequest) =>
+  request<{ prompt: string }>(`/api/projects/${id}/art/prompt`, json('POST', r));
+export const startArt = (id: string, r: ArtPromptRequest & { prompt: string; count: 2 | 3 | 4 }) =>
+  request<JobProgress>(`/api/projects/${id}/art`, json('POST', r));
+export type ArtSize = 'preview' | 'print';
+export const artUrl = (id: string, artId: string, size: ArtSize = 'preview') => `/api/projects/${id}/art/${artId}?size=${size}`;
+/** An `artUrl` bound to one project, in the shape CoverView takes. */
+export const artUrlFor = (id: string) => (artId: string, size: ArtSize) => artUrl(id, artId, size);

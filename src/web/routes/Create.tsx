@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 
 const MAX_THUMBS = 48;
 const IMAGE_RE = /\.(jpe?g|png|heic|heif)$/i;
+const LOST = 'Lost contact with the build.';
 const JOBS: Job[] = ['understand', 'plan', 'art'];
 
 export default function Create() {
@@ -26,6 +27,7 @@ export default function Create() {
   const [book, setBook] = useState<Book | null>(null);
   const [photos, setPhotos] = useState<PhotoMeta[]>([]);
   const [skipped, setSkipped] = useState<SkippedFile[]>([]);
+  const [unsent, setUnsent] = useState<File[]>([]);
   const [upload, setUpload] = useState<{ sent: number; total: number } | null>(null);
   const [picked, setPicked] = useState<Partial<Models>>({});
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
@@ -48,22 +50,36 @@ export default function Create() {
     const files = list.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'));
     if (!files.length) return;
     setError(null);
+    // The project is created on the first drop so thumbnails (and HEIC previews) come from the server.
+    // Only a failed createProject clears the ref; a failed upload keeps the project for the next drop.
+    if (!projectRef.current) {
+      const created = createProject(nameRef.current.trim() || 'Untitled trip', noteRef.current);
+      projectRef.current = created;
+      created.catch(() => { if (projectRef.current === created) projectRef.current = null; });
+    }
+    let sent = 0;
     try {
-      // The project is created on the first drop so thumbnails (and HEIC previews) come from the server.
-      projectRef.current ??= createProject(nameRef.current.trim() || 'Untitled trip', noteRef.current);
       const b = await projectRef.current;
       setBook(b);
       setUpload({ sent: 0, total: files.length });
-      const r = await uploadPhotos(b.id, files, (sent, total) => setUpload({ sent, total }));
-      setPhotos((p) => [...p, ...r.photos]);
-      setSkipped((s) => [...s, ...r.skipped]);
+      await uploadPhotos(b.id, files, (n, total) => setUpload({ sent: n, total }), (chunk, n) => {
+        sent = n;
+        setPhotos((p) => [...p, ...chunk.photos]);
+        setSkipped((s) => [...s, ...chunk.skipped]);
+      });
     } catch (e) {
-      projectRef.current = projectRef.current && book ? projectRef.current : null;
+      setUnsent((u) => [...u, ...files.slice(sent)]);
       setError(e instanceof Error ? e.message : 'Upload failed');
     } finally {
       setUpload(null);
     }
-  }, [book]);
+  }, []);
+
+  const retryUnsent = () => {
+    const files = unsent;
+    setUnsent([]);
+    void addFiles(files);
+  };
 
   // Server defaults come with the project; if a default has no usable provider (no key), or before the
   // project exists, fall back to the first enabled provider for that job.
@@ -87,19 +103,37 @@ export default function Create() {
     return () => { live = false; };
   }, [bookId, understand, plan, photos.length]);
 
-  // Poll the job once a second while building.
+  // Poll the job once a second while building. Give up (with a Try again) after 5 failed fetches in a row,
+  // or when the server reports no job for 5 s (it restarted: jobs live in memory).
   useEffect(() => {
     if (!building || !bookId) return;
     let live = true;
+    let failures = 0;
+    let nullSince: number | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    const lost = () => {
+      clearInterval(timer);
+      setJob({ kind: 'build', phase: 'error', done: 0, total: 0, message: LOST, error: LOST });
+    };
     const tick = async () => {
+      let j: JobProgress | null;
       try {
-        const j = await getJob(bookId);
-        if (!live || !j) return;
-        setJob(j);
-        if (j.phase === 'done') navigate(`/book/${bookId}`);
-        if (j.phase === 'done' || j.phase === 'error') clearInterval(timer);
-      } catch { /* transient; next tick retries */ }
+        j = await getJob(bookId);
+      } catch {
+        if (live && ++failures >= 5) lost();
+        return;
+      }
+      if (!live) return;
+      failures = 0;
+      if (!j) {
+        nullSince ??= Date.now();
+        if (Date.now() - nullSince >= 5000) lost();
+        return;
+      }
+      nullSince = null;
+      setJob(j);
+      if (j.phase === 'done') navigate(`/book/${bookId}`);
+      if (j.phase === 'done' || j.phase === 'error') clearInterval(timer);
     };
     void tick();
     timer = setInterval(tick, 1000);
@@ -129,7 +163,7 @@ export default function Create() {
   };
 
   const busy = upload !== null;
-  const canMake = Boolean(book && models && photos.length > 0 && !busy);
+  const canMake = Boolean(book && models && photos.length > 0 && !busy && unsent.length === 0);
 
   if (building) {
     return (
@@ -183,6 +217,12 @@ export default function Create() {
                 <li className="grid aspect-square place-items-center text-sm text-muted-foreground">+{photos.length - MAX_THUMBS} more</li>
               )}
             </ul>
+          </div>
+        )}
+        {unsent.length > 0 && (
+          <div role="alert" className="flex items-center justify-between gap-4 rounded-lg border border-destructive/30 bg-card p-4 text-sm">
+            <span>Some photos didn't upload ({unsent.length} left).</span>
+            <Button size="sm" variant="outline" disabled={busy} onClick={retryUnsent}>Retry</Button>
           </div>
         )}
         {skipped.length > 0 && (

@@ -32,22 +32,30 @@ export const originalUrl = (id: string, photoId: string) => `/api/projects/${id}
 
 export const UPLOAD_CHUNK = 10;
 
-/** Uploads in chunks of 10 so progress is visible; onProgress gets (filesSent, total). */
+export interface UploadChunk { photos: PhotoMeta[]; skipped: SkippedFile[] }
+
+/**
+ * Uploads in chunks of 10 so progress is visible. Each landed chunk is reported through onChunk
+ * (with the number of files sent so far) so callers keep partial progress if a later chunk fails.
+ */
 export async function uploadPhotos(
   id: string,
   files: File[],
   onProgress?: (sent: number, total: number) => void,
-): Promise<{ photos: PhotoMeta[]; skipped: SkippedFile[] }> {
+  onChunk?: (chunk: UploadChunk, sent: number) => void,
+): Promise<UploadChunk> {
   const photos: PhotoMeta[] = [];
   const skipped: SkippedFile[] = [];
   for (let i = 0; i < files.length; i += UPLOAD_CHUNK) {
     const chunk = files.slice(i, i + UPLOAD_CHUNK);
     const form = new FormData();
     for (const f of chunk) form.append('photos', f);
-    const r = await request<{ photos: PhotoMeta[]; skipped: SkippedFile[] }>(`/api/projects/${id}/photos`, { method: 'POST', body: form });
+    const r = await request<UploadChunk>(`/api/projects/${id}/photos`, { method: 'POST', body: form });
     photos.push(...r.photos);
     skipped.push(...r.skipped);
-    onProgress?.(Math.min(i + UPLOAD_CHUNK, files.length), files.length);
+    const sent = Math.min(i + UPLOAD_CHUNK, files.length);
+    onChunk?.(r, sent);
+    onProgress?.(sent, files.length);
   }
   return { photos, skipped };
 }

@@ -27,7 +27,9 @@ export function loadModels(): Record<ProviderName, ModelConfig[]> {
 }
 
 const fits = (m: ModelConfig, job: Job) =>
-  job === 'understand' ? m.capabilities.vision : job === 'art' ? m.capabilities.imageGen : true;
+  job === 'art' ? m.capabilities.imageGen
+    : job === 'understand' ? m.capabilities.vision && !m.capabilities.imageGen
+    : !m.capabilities.imageGen;
 
 const fakeEnabled = () => process.env.AI_FAKE === '1';
 const hasKey = (p: ProviderName) => (p === 'fake' ? fakeEnabled() : Boolean(keys()[p]));

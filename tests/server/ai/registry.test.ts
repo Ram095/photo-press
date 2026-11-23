@@ -41,6 +41,28 @@ describe('registry', () => {
     expect(plan.models.length).toBeGreaterThan(0);
   });
 
+  it('text jobs never offer image-generation models', async () => {
+    process.env.GEMINI_API_KEY = 'k2';
+    process.env.OPENAI_API_KEY = 'k4';
+    const { jobOptions } = await import('../../../src/server/ai/registry');
+    for (const job of ['plan', 'understand'] as const) {
+      const opts = jobOptions(job);
+      expect(opts.map((o) => o.provider)).toEqual(['gemini', 'openai']);
+      for (const o of opts) {
+        expect(o.models.length).toBeGreaterThan(0);
+        expect(o.models.some((m) => m.capabilities.imageGen)).toBe(false);
+      }
+    }
+  });
+
+  it('deepseek is enabled for plan', async () => {
+    process.env.DEEPSEEK_API_KEY = 'k3';
+    const { jobOptions } = await import('../../../src/server/ai/registry');
+    const o = jobOptions('plan').find((x) => x.provider === 'deepseek')!;
+    expect(o.disabledReason).toBeUndefined();
+    expect(o.models.length).toBeGreaterThan(0);
+  });
+
   it('fake only appears with AI_FAKE=1', async () => {
     const { jobOptions, getAdapter } = await import('../../../src/server/ai/registry');
     expect(jobOptions('plan').some((o) => o.provider === 'fake')).toBe(false);

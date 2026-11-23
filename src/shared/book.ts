@@ -1,26 +1,14 @@
 import { z } from 'zod';
 
-// LayoutId, CoverTemplateId, ThemeId and ThemeColors are declared here for Task 1; Task 2 moves them.
-export const LayoutIdSchema = z.enum([
-  'full-bleed-hero', 'hero-caption-band', 'two-up-portrait', 'two-up-landscape-stack',
-  'three-up-asymmetric', 'four-grid', 'one-large-two-small', 'photo-margin-caption',
-  'chapter-opener', 'quote', 'end-page', 'panorama-spread',
-]);
-export type LayoutId = z.infer<typeof LayoutIdSchema>;
+import { LAYOUT_IDS, COVER_TEMPLATE_IDS, type LayoutId, type CoverTemplateId } from './layouts';
+import { THEME_IDS, ThemeColorsSchema, type ThemeId, type ThemeColors } from './themes';
 
-export const CoverTemplateIdSchema = z.enum(['full-bleed', 'framed-cloth', 'typographic', 'collage']);
-export type CoverTemplateId = z.infer<typeof CoverTemplateIdSchema>;
-
-export const ThemeIdSchema = z.enum(['warm-film', 'clean-modern', 'bold-adventure', 'soft-family']);
-export type ThemeId = z.infer<typeof ThemeIdSchema>;
-
-export const ThemeColorsSchema = z.object({
-  paper: z.string(),
-  ink: z.string(),
-  accent: z.string(),
-  muted: z.string(),
-});
-export type ThemeColors = z.infer<typeof ThemeColorsSchema>;
+// The id unions live with their definitions (layouts.ts, themes.ts); the schemas derive from the same arrays.
+export type { LayoutId, CoverTemplateId, ThemeId, ThemeColors };
+export { ThemeColorsSchema };
+export const LayoutIdSchema = z.enum(LAYOUT_IDS);
+export const CoverTemplateIdSchema = z.enum(COVER_TEMPLATE_IDS);
+export const ThemeIdSchema = z.enum(THEME_IDS);
 
 export const PhotoIdSchema = z.string();
 export const PageIdSchema = z.string();

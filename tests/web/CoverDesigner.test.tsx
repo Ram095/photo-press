@@ -247,6 +247,31 @@ describe('CoverDesigner', () => {
     expect([layer('title').x, layer('title').y, layer('title').w]).toEqual([fresh.x, fresh.y, fresh.w]);
   });
 
+  it('"Keep my text" from full-bleed to typographic keeps words, font and size but takes the new colour', async () => {
+    const { layer } = renderDesigner(bookWith());
+    expect(layer('title').style.color).toBe('#FFFFFF');
+    await selectLayer(/^title layer/i);
+    const text = screen.getByLabelText('Text');
+    await userEvent.clear(text);
+    await userEvent.type(text, 'Rain Diaries');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Font' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Cormorant Garamond' }));
+    const size = screen.getByLabelText('Size (pt)');
+    await userEvent.clear(size);
+    await userEvent.type(size, '61');
+    await userEvent.click(screen.getByRole('button', { name: 'Typographic' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Keep my text' }));
+    const fresh = coverTemplate('cover-typographic', {
+      title: 'x', subtitle: 'y', dateline: null, photoIds: PHOTOS, themeId: 'film',
+    }).textLayers.find((l) => l.role === 'title')!;
+    expect(layer('title').text).toBe('Rain Diaries');
+    expect(layer('title').style.font).toBe('Cormorant Garamond');
+    expect(layer('title').style.sizePt).toBe(61);
+    expect(layer('title').style.color).toBe(fresh.style.color);
+    expect(layer('title').style.shadow).toBe(false);
+    expect(within(canvas()).getByTestId('layer-title').style.color).not.toBe('rgb(255, 255, 255)');
+  });
+
   it('says the spine is too narrow instead of showing a dead spine layer', () => {
     const b = bookWith();
     b.pages = b.pages.slice(0, 20);
@@ -356,7 +381,7 @@ describe('coverDesign helpers', () => {
     expect(out.y).toBe(0);
   });
 
-  it('keepTextLayers keeps text and style by role and takes positions from the new template', () => {
+  it('keepTextLayers keeps text and typography by role and takes colour, effects and positions from the new template', () => {
     const ctx = { title: 'T', subtitle: 'S', dateline: null, photoIds: PHOTOS, themeId: 'film' as const };
     const current = coverTemplate('cover-fullbleed', ctx).textLayers.map((l) => (l.role === 'title' ? { ...l, text: 'Mine', style: { ...l.style, sizePt: 99 } } : l));
     const custom: TextLayer = { ...current[0], id: 'c1', role: 'custom', text: 'Extra' };
@@ -366,6 +391,9 @@ describe('coverDesign helpers', () => {
     const freshTitle = fresh.find((l) => l.role === 'title')!;
     expect(title.text).toBe('Mine');
     expect(title.style.sizePt).toBe(99);
+    // Background-dependent styling comes from the new template.
+    expect(title.style.color).toBe(freshTitle.style.color);
+    expect(title.style.shadow).toBe(freshTitle.style.shadow);
     expect([title.x, title.y, title.w]).toEqual([freshTitle.x, freshTitle.y, freshTitle.w]);
     expect(out.find((l) => l.id === 'c1')?.text).toBe('Extra');
   });

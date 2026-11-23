@@ -197,13 +197,20 @@ export function templateContext(book: Book): CoverTemplateContext {
 }
 
 /**
- * "Keep my text": each new template layer keeps the current layer of the same role's id, words, style and
- * visibility, and takes only its position from the template. Added (custom) layers stay as they are.
+ * "Keep my text": each new template layer keeps the current layer of the same role's id, words, visibility
+ * and typography (font, weight, italic, size, letter spacing, line height, case). Everything that depends on
+ * the background (colour, band, shadow, outline) and the position and width come from the new template, so
+ * light type made for a photo never lands on paper. Added (custom) layers stay as they are.
  */
 export function keepTextLayers(current: TextLayer[], fresh: TextLayer[]): TextLayer[] {
-  const kept = fresh.map((f) => {
+  const kept = fresh.map((f): TextLayer => {
     const c = current.find((l) => l.role === f.role);
-    return c ? { ...f, id: c.id, text: c.text, style: structuredClone(c.style), visible: c.visible } : f;
+    if (!c) return f;
+    const { font, weight, italic, sizePt, letterSpacingEm, lineHeight, textCase } = c.style;
+    return {
+      ...f, id: c.id, text: c.text, visible: c.visible,
+      style: { ...f.style, font, weight, italic, sizePt, letterSpacingEm, lineHeight, textCase },
+    };
   });
   return [...kept, ...current.filter((l) => l.role === 'custom')];
 }

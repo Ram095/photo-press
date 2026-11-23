@@ -12,7 +12,8 @@ vi.mock('@/api', async () => {
   return { ...actual, getProviders: vi.fn(), getPrintPresets: vi.fn(), putPrintPresets: vi.fn() };
 });
 import * as api from '@/api';
-import SettingsPanel from '@/settings/SettingsPanel';
+import SettingsPanel, { keepOpenForDirtyField } from '@/settings/SettingsPanel';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 
 const text = { vision: true, structured: true, imageGen: false, imageEdit: false };
 const model = (id: string, label: string) => ({ id, label, capabilities: text, cost: {} });
@@ -169,5 +170,36 @@ describe('SettingsPanel print', () => {
     const sent = vi.mocked(api.putPrintPresets).mock.calls[0][0];
     expect(sent[0]).toEqual({ ...P825, gutterMm: 12 });
     expect(sent[1]).toEqual(P1025);
+  });
+});
+
+describe('SettingsPanel inside the Sheet', () => {
+  it('Escape reverts a dirty field and keeps the Sheet open; a second Escape closes it', async () => {
+    const user = userEvent.setup();
+    const initial = makeBook({ pages: 20 });
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const [book, setBook] = useState(initial);
+      return (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent onEscapeKeyDown={keepOpenForDirtyField}>
+            <SheetTitle>Settings</SheetTitle>
+            <SheetDescription>d</SheetDescription>
+            <SettingsPanel book={book} apply={(op) => { setBook(op); return true; }} />
+          </SheetContent>
+        </Sheet>
+      );
+    }
+    render(<Harness />);
+    await user.click(await screen.findByRole('tab', { name: 'Print' }));
+    const f = await screen.findByLabelText('Bleed (mm)');
+    await user.clear(f);
+    await user.type(f, '11');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(f).toHaveValue(String(initial.print.bleedMm));
+    expect(screen.queryByText('Bleed must be 0–10 mm')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

@@ -23,7 +23,7 @@ import SlotLayer from '@/editor/SlotLayer';
 import Tray from '@/editor/Tray';
 import CoverArtPanel from '@/cover/CoverArtPanel';
 import CoverDesigner from '@/cover/CoverDesigner';
-import SettingsPanel from '@/settings/SettingsPanel';
+import SettingsPanel, { keepOpenForDirtyField } from '@/settings/SettingsPanel';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { mergeRedo } from '@/editor/mergeRedo';
 import type { DragPayload } from '@/editor/dnd';
@@ -289,7 +289,7 @@ export default function Editor() {
   );
   const settings = (
     <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-      <SheetContent>
+      <SheetContent onEscapeKeyDown={keepOpenForDirtyField}>
         <SheetTitle>Settings</SheetTitle>
         <SheetDescription>AI models and print settings for this book. Your pages and cover are never changed here.</SheetDescription>
         <SettingsPanel book={book} apply={apply} />

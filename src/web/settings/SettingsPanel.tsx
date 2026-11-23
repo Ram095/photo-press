@@ -70,6 +70,14 @@ function ModelsTab({ book, apply }: { book: Book; apply: Apply }) {
 type NumKey = 'trimMm' | 'bleedMm' | 'safeMm' | 'gutterMm' | 'wrapMm' | 'paperThicknessMm' | 'spineExtraMm';
 
 /**
+ * For the Sheet's `onEscapeKeyDown`: Radix closes on Escape at the document (capture phase), before a field's own
+ * handler runs. Escape in a field with an unsaved draft should revert that field instead, so veto the dismissal.
+ */
+export function keepOpenForDirtyField(e: KeyboardEvent): void {
+  if (e.target instanceof HTMLElement && e.target.dataset.dirty === 'true') e.preventDefault();
+}
+
+/**
  * A mm field. Typing shows validation live but applies nothing; the value is committed on blur or Enter
  * (one undo step per commit). Escape reverts to the last applied value. `onDraft` previews a valid draft
  * (undefined when invalid or settled) so readouts can follow along without committing.
@@ -116,7 +124,7 @@ function MmField({ id, label, name, value, range, nullable, onCommit, onDraft }:
     <div className="space-y-1">
       <Label htmlFor={id} className="text-xs">{label}</Label>
       <Input
-        id={id} inputMode="decimal" value={draft} aria-invalid={error ? true : undefined}
+        id={id} inputMode="decimal" value={draft} data-dirty={error !== null || draft !== show(value) ? 'true' : undefined} aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-err` : undefined} onChange={(e) => change(e.target.value)} onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit();

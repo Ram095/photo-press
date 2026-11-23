@@ -6,3 +6,5 @@ dist/
 .remember/
 sample-photos/
 .DS_Store
+test-results/
+playwright-report/

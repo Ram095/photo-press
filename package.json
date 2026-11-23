@@ -8,7 +8,8 @@
     "dev": "concurrently -n server,web \"WEB_ORIGIN=http://localhost:${WEB_PORT:-5173} tsx watch src/server/index.ts\" \"vite --port ${WEB_PORT:-5173} --strictPort\"",
     "start": "npm run build && NODE_ENV=production tsx src/server/index.ts",
     "test": "vitest run",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -54,6 +55,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",

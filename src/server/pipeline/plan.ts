@@ -176,7 +176,7 @@ export async function planBook(input: PlanInput, choice: ModelChoice): Promise<P
   const rows: PlanPhotoRow[] = input.photos.map((p) => {
     const a = byReal.get(p.id);
     return {
-      id: toAlias.get(p.id)!, takenAt: p.takenAt, place: a?.place ?? null, description: a?.description ?? '',
+      id: toAlias.get(p.id)!, takenAt: p.takenAt, gps: p.gps, place: a?.place ?? null, description: a?.description ?? '',
       mood: a?.mood ?? [], heroScore: a?.heroScore ?? 0, orientation: orientation(p),
       lowRes: isLowRes(p, input.print), panorama: panoramaOk(p, a, input.print),
     };
@@ -318,7 +318,8 @@ export async function buildBook(
     const a = byId.get(p.id);
     return !!a && a.duplicateOf === null && a.quality.sharpness >= MIN_SHARPNESS && !a.isDefault;
   });
-  const good = strict.length >= MIN_GOOD ? strict : ordered;
+  // Too few pass: relax sharpness and isDefault, never the duplicate filter (repairPlan pads if still short).
+  const good = strict.length >= MIN_GOOD ? strict : ordered.filter((p) => byId.get(p.id)?.duplicateOf == null);
   const target = pageTarget(good.length, opts.adjust);
 
   const kept = keptPages(book.pages);

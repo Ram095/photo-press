@@ -106,6 +106,10 @@ ${LAYOUT_CATALOGUE}
 - Photos flagged "low" are under 200 DPI at full page and would print blurry. Never put them in full-bleed, hero-caption or panorama; use margin-caption or a multi-photo layout.
 - Put near-identical shots on the same page, or keep only the best one.
 
+# Places
+- The request gives a trip-geography line and rounded coordinates per photo where the camera recorded them. You may name a well-known place (a city, region, island, park or landmark) from coordinates ONLY when you are confident of it. Otherwise use the place labels in the table or names from the user's note, or stay general. Never give an address or a street, and never guess a small business or a home.
+- Use clusters and day changes to find chapters: a new cluster or a new day is a natural chapter break.
+
 # Captions
 - Sparse: about one caption per three pages. Most pages have no caption. Never caption every photo.
 - Specific and grounded: build each caption from the description, place and time in the table and from the user's note. Say what is particular about this moment: the light, the place, what people are doing.
@@ -135,6 +139,7 @@ export interface PlanPhotoRow {
   /** The short alias used in the prompt (p1, p2, ...), not the stored id. */
   id: string;
   takenAt: string | null;
+  gps: { lat: number; lon: number } | null;
   place: string | null;
   description: string;
   mood: string[];
@@ -145,6 +150,48 @@ export interface PlanPhotoRow {
 }
 
 const DESC_MAX = 80;
+const CLUSTER_KM = 25;
+const MAX_CLUSTERS = 5;
+const latLon = (g: { lat: number; lon: number }) => `${g.lat.toFixed(2)},${g.lon.toFixed(2)}`;
+
+function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const r = Math.PI / 180;
+  const x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r);
+  const y = (b.lat - a.lat) * r;
+  return Math.hypot(x, y) * 6371;
+}
+
+/**
+ * "Trip geography: centre 15.49,73.83; clusters 15.50,73.82 (24 photos, 2024-03-05..2024-03-07); …", or null
+ * without GPS. Greedy clustering in story order (within 25 km of a cluster's running centre); the largest
+ * few clusters are listed, in the order the trip reached them.
+ */
+export function tripGeography(photos: PlanPhotoRow[]): string | null {
+  const located = photos.filter((p): p is PlanPhotoRow & { gps: { lat: number; lon: number } } => p.gps !== null);
+  if (!located.length) return null;
+  type Cluster = { lat: number; lon: number; n: number; first: number; days: string[] };
+  const clusters: Cluster[] = [];
+  located.forEach((p, i) => {
+    let c = clusters.find((x) => km(x, p.gps) <= CLUSTER_KM);
+    if (!c) { c = { lat: p.gps.lat, lon: p.gps.lon, n: 0, first: i, days: [] }; clusters.push(c); }
+    c.lat = (c.lat * c.n + p.gps.lat) / (c.n + 1);
+    c.lon = (c.lon * c.n + p.gps.lon) / (c.n + 1);
+    c.n++;
+    const day = shortTime(p.takenAt).slice(0, 10);
+    if (day !== '-') c.days.push(day);
+  });
+  const centre = {
+    lat: located.reduce((s, p) => s + p.gps.lat, 0) / located.length,
+    lon: located.reduce((s, p) => s + p.gps.lon, 0) / located.length,
+  };
+  const top = [...clusters].sort((a, b) => b.n - a.n).slice(0, MAX_CLUSTERS).sort((a, b) => a.first - b.first);
+  const desc = top.map((c) => {
+    const days = [...c.days].sort();
+    const range = days.length ? `, ${days[0]}${days.at(-1) !== days[0] ? `..${days.at(-1)}` : ''}` : '';
+    return `${latLon(c)} (${c.n} photo${c.n === 1 ? '' : 's'}${range})`;
+  });
+  return `Trip geography (${located.length} of ${photos.length} photos have GPS): centre ${latLon(centre)}; clusters ${desc.join('; ')}`;
+}
 const NOTE_MAX = 1500;
 const clean = (s: string) => s.replace(/[|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -166,8 +213,8 @@ function shortTime(iso: string | null): string {
 }
 
 /**
- * The per-book request. One compact line per photo; no file names (they can contain personal names) and
- * no GPS (place labels from stage 1 carry the same story at a fraction of the tokens).
+ * The per-book request. One compact line per photo, with GPS rounded to 2 decimals (about 1 km) and a
+ * single trip-geography line; no file names (they can contain personal names).
  */
 export function planUser(i: {
   name: string; note: string; target: number; dateline: string | null; photos: PlanPhotoRow[];
@@ -177,22 +224,24 @@ export function planUser(i: {
   const rows = i.photos.map((p) => {
     const flags = [p.lowRes ? 'low' : '', p.panorama ? 'pano' : ''].filter(Boolean).join(' ') || '-';
     return [
-      `photo:${p.id}`, shortTime(p.takenAt), p.place ? capText(p.place, 30) : '-',
+      `photo:${p.id}`, shortTime(p.takenAt), p.gps ? latLon(p.gps) : '-', p.place ? capText(p.place, 30) : '-',
       p.description ? capText(p.description, DESC_MAX) : '(not analysed)',
       p.mood.length ? p.mood.slice(0, 3).map((m) => capText(m, 15)).join(',') : '-',
       p.heroScore.toFixed(2), p.orientation, flags,
     ].join(' | ');
   });
   const note = i.note.trim() ? capText(i.note, NOTE_MAX) : '(none)';
+  const geo = tripGeography(i.photos);
   return [
     `Plan a book of exactly ${i.target} pages (a panorama counts as 2).`,
     `Working title from the user: ${capText(i.name, 120) || '(none)'}`,
     `User's note: ${note}`,
     `Dateline: ${i.dateline ?? 'none (use null)'}`,
+    ...(geo ? [geo] : []),
     `Under 200 DPI at full page (never full-bleed, hero-caption or panorama): ${low.length ? low.join(', ') : 'none'}`,
     `Panorama candidates: ${pano.length ? pano.join(', ') : 'none'}`,
     '',
-    `${i.photos.length} photos in chronological order. Columns: id | taken (local time) | place | description | mood | hero score 0-1 | orientation (L landscape, P portrait, S square) | flags`,
+    `${i.photos.length} photos in chronological order. Columns: id | taken (local time) | lat,lon | place | description | mood | hero score 0-1 | orientation (L landscape, P portrait, S square) | flags`,
     ...rows,
   ].join('\n');
 }

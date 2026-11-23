@@ -93,10 +93,15 @@ describe('buildBook (fake provider)', () => {
     expect(await projects.loadBook(id)).toEqual(book);
   });
 
-  it('gives 12 photos a 20-page book with no empty slots', async () => {
-    const { id, photos } = await newProject(12);
+  it('gives 12 photos a 20-page book with no empty slots and never places a duplicate', async () => {
+    // Photo 11 is a pixel-identical (same dhash), larger copy of photo 0, so photo 0 becomes its duplicate.
+    const { id, photos } = await newProject(12, (i) => (i === 11 ? { dhash: dhash(0), width: 5000, height: 3750 } : {}));
     const book = await plan.buildBook(id, { adjust: 0, models: FAKE });
     expectValidBook(book, photos.map((p) => p.id), 20);
+    const dups = (await projects.loadAnalysis(id)).filter((a) => a.duplicateOf !== null).map((a) => a.photoId);
+    expect(dups).toEqual([photos[0].id]);
+    expect(placed(book).filter((x) => x !== null && dups.includes(x))).toEqual([]);
+    expect(book.unused).toContain(photos[0].id);
   });
 
   it('keeps a userEdited page identical at its index on rebuild, and does not reuse its photos', async () => {
@@ -299,6 +304,28 @@ describe('planBook', () => {
   });
 });
 
+describe('trip geography', () => {
+  it('adds a geography line and per-photo coordinates when photos have GPS, and none without', async () => {
+    const goa = (i: number) => ({ gps: i < 20 ? { lat: 15.4989 + i * 0.001, lon: 73.8278 } : { lat: 15.2993, lon: 74.124 } });
+    const located = Array.from({ length: 30 }, (_, i) => meta(i, goa(i)));
+    let st = stub((_c, user) => JSON.stringify(validDraft(idsIn(user))));
+    await plan.planBook(input(located), STUB);
+    const line = st.users[0].split('\n').find((l) => l.startsWith('Trip geography'));
+    expect(line).toBeDefined();
+    expect(line).toMatch(/30 of 30 photos have GPS/);
+    expect(line).toMatch(/15\.51,73\.83 \(20 photos, 2024-03-0\d\.\.2024-03-0\d\)/);
+    expect(line).toMatch(/15\.30,74\.12 \(10 photos/);
+    expect(st.users[0]).toMatch(/^photo:p1 \| [^|]+ \| 15\.50,73\.83 \|/m);
+    expect(st.users[0]).not.toContain('IMG_');
+
+    const nowhere = Array.from({ length: 30 }, (_, i) => meta(i));
+    st = stub((_c, user) => JSON.stringify(validDraft(idsIn(user))));
+    await plan.planBook(input(nowhere), STUB);
+    expect(st.users[0]).not.toMatch(/Trip geography/);
+    expect(st.users[0]).toMatch(/^photo:p1 \| [^|]+ \| - \|/m);
+  });
+});
+
 describe('prompts', () => {
   it('PLAN_SYSTEM names every layout, theme and cover template and the key rules', () => {
     const s = prompts.PLAN_SYSTEM;
@@ -311,6 +338,7 @@ describe('prompts', () => {
     expect(s).toMatch(/Making memories/);
     expect(s).toMatch(/counts as 2 pages/);
     expect(s).toMatch(/even page number/);
+    expect(s).toMatch(/ONLY when you are confident/);
   });
 
   it('planUser is one compact line per photo, without file names, with the target and low-DPI ids', async () => {
